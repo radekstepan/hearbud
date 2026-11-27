@@ -207,7 +207,7 @@ namespace Hearbud
             try
             {
                 try { UsbWarningBanner.Visibility = Visibility.Collapsed; } catch { }
-                if (MicCombo.SelectedItem is not string micName ||
+                if (SelectedDeviceName(MicCombo) is not string micName ||
                     !_micDict.TryGetValue(micName, out MMDevice? micDevice))
                     return;
 
@@ -277,8 +277,8 @@ namespace Hearbud
                     $"t={DateTime.Now:HH:mm:ss.fff} click mic={wantMic} sys={wantSys} uiReady={_uiReady} recording={_engine.IsRecording} tid={Environment.CurrentManagedThreadId}");
                 if (!_uiReady || _engine.IsRecording) return;
 
-                var micName = MicCombo.SelectedItem as string;
-                var spkName = SpeakerCombo.SelectedItem as string;
+                var micName = SelectedDeviceName(MicCombo);
+                var spkName = SelectedDeviceName(SpeakerCombo);
                 if (wantMic && (micName == null || !_micDict.ContainsKey(micName)))
                 {
                     CrashLog.LogOnly("AudioRestart", $"t={DateTime.Now:HH:mm:ss.fff} no mic selected, restart skipped");
@@ -377,55 +377,67 @@ namespace Hearbud
                     _spkDict[dev.FriendlyName] = dev;
                 }
 
-                MicCombo.ItemsSource = _micDict.Keys.ToList();
-                SpeakerCombo.ItemsSource = _spkDict.Keys.ToList();
+                MicCombo.ItemsSource = BuildDeviceChoices(_micDict, _settings.FavoriteMicName);
+                SpeakerCombo.ItemsSource = BuildDeviceChoices(_spkDict, _settings.FavoriteSpeakerName);
 
-                try
-                {
-                    using var e2 = new MMDeviceEnumerator();
-                    var defIn = e2.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
-                    if (defIn != null && _micDict.ContainsKey(defIn.FriendlyName))
-                        MicCombo.SelectedItem = defIn.FriendlyName;
-                }
-                catch { }
+                // Startup contract: a present favorite wins outright (before
+                // the OS-default and first-item fallbacks below).
+                bool micFavPresent = SelectDeviceChoice(MicCombo, _micDict, _settings.FavoriteMicName);
+                bool spkFavPresent = SelectDeviceChoice(SpeakerCombo, _spkDict, _settings.FavoriteSpeakerName);
 
-                try
+                if (!micFavPresent)
                 {
-                    using var e3 = new MMDeviceEnumerator();
-                    // OBS_LESSONS 3.5: OBS defaults speakers to eConsole (not
-                    // Multimedia). Match it so "Default Device" agrees with OBS.
-                    // Console first (OBS win-wasapi.cpp:613-615 Desktop Audio
-                    // uses eRender/eConsole), Multimedia fallback when
-                    // Console != Multimedia.
-                    string? defName = null;
                     try
                     {
-                        var defConsole = e3.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
-                        if (defConsole != null && _spkDict.ContainsKey(defConsole.FriendlyName))
-                            defName = defConsole.FriendlyName;
+                        using var e2 = new MMDeviceEnumerator();
+                        var defIn = e2.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+                        if (defIn != null && _micDict.ContainsKey(defIn.FriendlyName))
+                            SelectDeviceChoice(MicCombo, _micDict, defIn.FriendlyName);
                     }
                     catch { }
-                    if (defName == null)
+                }
+
+                if (!spkFavPresent)
+                {
+                    try
                     {
+                        using var e3 = new MMDeviceEnumerator();
+                        // OBS_LESSONS 3.5: OBS defaults speakers to eConsole (not
+                        // Multimedia). Match it so "Default Device" agrees with OBS.
+                        // Console first (OBS win-wasapi.cpp:613-615 Desktop Audio
+                        // uses eRender/eConsole), Multimedia fallback when
+                        // Console != Multimedia.
+                        string? defName = null;
                         try
                         {
-                            var defMulti = e3.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                            if (defMulti != null && _spkDict.ContainsKey(defMulti.FriendlyName))
-                                defName = defMulti.FriendlyName;
+                            var defConsole = e3.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+                            if (defConsole != null && _spkDict.ContainsKey(defConsole.FriendlyName))
+                                defName = defConsole.FriendlyName;
                         }
                         catch { }
+                        if (defName == null)
+                        {
+                            try
+                            {
+                                var defMulti = e3.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                                if (defMulti != null && _spkDict.ContainsKey(defMulti.FriendlyName))
+                                    defName = defMulti.FriendlyName;
+                            }
+                            catch { }
+                        }
+                        if (defName != null)
+                            SelectDeviceChoice(SpeakerCombo, _spkDict, defName);
                     }
-                    if (defName != null)
-                        SpeakerCombo.SelectedItem = defName;
+                    catch { }
                 }
-                catch { }
 
-                if (MicCombo.SelectedItem == null && _micDict.Count > 0)
-                    MicCombo.SelectedItem = _micDict.Keys.First();
-                if (SpeakerCombo.SelectedItem == null && _spkDict.Count > 0)
-                    SpeakerCombo.SelectedItem = _spkDict.Keys.First();
+                if (SelectedDeviceName(MicCombo) == null)
+                    SelectDeviceChoice(MicCombo, _micDict, _micDict.Keys.FirstOrDefault() ?? "");
+                if (SelectedDeviceName(SpeakerCombo) == null)
+                    SelectDeviceChoice(SpeakerCombo, _spkDict, _spkDict.Keys.FirstOrDefault() ?? "");
                 ApplySideAvailability(_micDict.Count > 0, IncludeMicCheck, MicCombo);
                 ApplySideAvailability(_spkDict.Count > 0, RecordSysCheck, SpeakerCombo);
+                RefreshFavoriteUi();
 
                 StatusText.Text = "Devices refreshed";
             }
@@ -436,6 +448,138 @@ namespace Hearbud
             }
         }
 
+        /// <summary>
+        /// Reads the friendly name out of a device dropdown, whose items are
+        /// <see cref="DeviceChoice"/> rows (not plain strings). Null when
+        /// nothing is selected (e.g. an empty side cleared by
+        /// <see cref="ApplySideAvailability"/>).
+        /// </summary>
+        private static string? SelectedDeviceName(System.Windows.Controls.ComboBox combo)
+            => (combo.SelectedItem as DeviceChoice)?.Name;
+
+        /// <summary>
+        /// Builds dropdown rows for one side, flagging the starred favorite so
+        /// the XAML item template can show its "★ " marker. A stale favorite
+        /// (not currently enumerated) flags nothing.
+        /// </summary>
+        private static List<DeviceChoice> BuildDeviceChoices(Dictionary<string, MMDevice> devices, string favorite)
+            => devices.Keys.Select(name =>
+                new DeviceChoice(name, !string.IsNullOrEmpty(favorite) && name == favorite)).ToList();
+
+        /// <summary>
+        /// Selects a device row by friendly name. No-op (returns false) when
+        /// the name is blank or not enumerated, so callers can distinguish a
+        /// present favorite from a stale one.
+        /// </summary>
+        private static bool SelectDeviceChoice(System.Windows.Controls.ComboBox combo,
+            Dictionary<string, MMDevice> devices, string name)
+        {
+            if (string.IsNullOrEmpty(name) || !devices.ContainsKey(name))
+                return false;
+            foreach (var item in combo.Items)
+            {
+                if (item is DeviceChoice choice && choice.Name == name)
+                {
+                    combo.SelectedItem = item;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Repaints the star buttons + dropdown markers after a favorite or
+        /// selection change: "★" (accent) when the selected source is the
+        /// favorite, "☆" (dimmed) otherwise.
+        /// </summary>
+        private void RefreshFavoriteUi()
+        {
+            try
+            {
+                UpdateFavoriteButton(MicFavBtn, SelectedDeviceName(MicCombo), _settings.FavoriteMicName);
+                UpdateFavoriteButton(SpkFavBtn, SelectedDeviceName(SpeakerCombo), _settings.FavoriteSpeakerName);
+            }
+            catch { /* best-effort */ }
+        }
+
+        private static void UpdateFavoriteButton(System.Windows.Controls.Button button,
+            string? selected, string favorite)
+        {
+            if (button == null) return;
+            bool isFav = !string.IsNullOrEmpty(favorite) && selected == favorite;
+            // U+2605 BLACK STAR when the selection is starred, U+2606 WHITE STAR otherwise.
+            button.Content = isFav ? "\u2605" : "\u2606";
+            try
+            {
+                button.Foreground = isFav
+                    ? (System.Windows.Media.Brush)button.FindResource("AccentBrush")
+                    : (System.Windows.Media.Brush)button.FindResource("ControlDisabled");
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Stars the currently selected microphone as the favorite; clicking
+        /// again with the same selection clears it. Independent from the
+        /// speaker favorite. Persisted immediately, dropdown marker + header
+        /// star repainted, no device restart (selection is untouched).
+        /// </summary>
+        private void OnFavoriteMicClicked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string? selected = SelectedDeviceName(MicCombo);
+                if (string.IsNullOrEmpty(selected)) return;
+                _settings.FavoriteMicName =
+                    _settings.FavoriteMicName == selected ? "" : selected;
+                _settings.Save();
+                // A stale favorite clears the old marker; refresh rows so the
+                // moved "★ " shows even if the name objects changed identity.
+                MicCombo.ItemsSource = BuildDeviceChoices(_micDict, _settings.FavoriteMicName);
+                SelectDeviceChoice(MicCombo, _micDict, selected);
+                RefreshFavoriteUi();
+                StatusText.Text = string.IsNullOrEmpty(_settings.FavoriteMicName)
+                    ? "Microphone favorite cleared"
+                    : $"Favorite microphone: {selected}";
+            }
+            catch (Exception ex)
+            {
+                CrashLog.LogAndShow("OnFavoriteMicClicked", ex);
+            }
+        }
+
+        /// <summary>
+        /// Stars the currently selected output as the favorite (mirrors
+        /// <see cref="OnFavoriteMicClicked"/>; the two favorites are separate).
+        /// </summary>
+        private void OnFavoriteSpeakerClicked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string? selected = SelectedDeviceName(SpeakerCombo);
+                if (string.IsNullOrEmpty(selected)) return;
+                _settings.FavoriteSpeakerName =
+                    _settings.FavoriteSpeakerName == selected ? "" : selected;
+                _settings.Save();
+                SpeakerCombo.ItemsSource = BuildDeviceChoices(_spkDict, _settings.FavoriteSpeakerName);
+                SelectDeviceChoice(SpeakerCombo, _spkDict, selected);
+                RefreshFavoriteUi();
+                StatusText.Text = string.IsNullOrEmpty(_settings.FavoriteSpeakerName)
+                    ? "Output favorite cleared"
+                    : $"Favorite output: {selected}";
+            }
+            catch (Exception ex)
+            {
+                CrashLog.LogAndShow("OnFavoriteSpeakerClicked", ex);
+            }
+        }
+
+        /// <summary>Keeps the header star in sync when the user picks another device.</summary>
+        private void OnDeviceSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            RefreshFavoriteUi();
+        }
+
         private async void TryStartAutoMonitor()
         {
             long t0 = Stopwatch.GetTimestamp();
@@ -443,8 +587,8 @@ namespace Hearbud
                 $"t={DateTime.Now:HH:mm:ss.fff} TryStartAutoMonitor entry tid={Environment.CurrentManagedThreadId}");
             await ExecuteWithDeviceRetryAsync(async () =>
             {
-                var micName = MicCombo.SelectedItem as string;
-                var spkName = SpeakerCombo.SelectedItem as string;
+                var micName = SelectedDeviceName(MicCombo);
+                var spkName = SelectedDeviceName(SpeakerCombo);
                 bool wantMic = IncludeMicCheck.IsChecked ?? true;
                 bool wantSys = RecordSysCheck.IsChecked ?? true;
                 if (!wantMic && !wantSys) return;
@@ -670,8 +814,8 @@ namespace Hearbud
                 if (!CheckDiskSpaceAndWritable(outDir))
                     return;
 
-                var micName = MicCombo.SelectedItem as string;
-                var spkName = SpeakerCombo.SelectedItem as string;
+                var micName = SelectedDeviceName(MicCombo);
+                var spkName = SelectedDeviceName(SpeakerCombo);
                 bool wantMic = IncludeMicCheck.IsChecked ?? true;
                 bool wantSys = RecordSysCheck.IsChecked ?? true;
 
@@ -730,8 +874,8 @@ namespace Hearbud
 
         private RecorderStartOptions BuildStartOptions(string outDir, string baseName)
         {
-            var micName = MicCombo.SelectedItem as string;
-            var spkName = SpeakerCombo.SelectedItem as string;
+            var micName = SelectedDeviceName(MicCombo);
+            var spkName = SelectedDeviceName(SpeakerCombo);
             bool wantMic = IncludeMicCheck.IsChecked ?? true;
             bool wantSys = RecordSysCheck.IsChecked ?? true;
             return new RecorderStartOptions
@@ -1213,8 +1357,8 @@ namespace Hearbud
             {
                 // Persist current UI selections (_settings already holds the
                 // Settings-dialog values: bitrate, stems, limits, countdown).
-                _settings.MicName = MicCombo.SelectedItem as string ?? _settings.MicName;
-                _settings.SpeakerName = SpeakerCombo.SelectedItem as string ?? _settings.SpeakerName;
+                _settings.MicName = SelectedDeviceName(MicCombo) ?? _settings.MicName;
+                _settings.SpeakerName = SelectedDeviceName(SpeakerCombo) ?? _settings.SpeakerName;
                 _settings.OutputDir = OutputFolderText.Text;
                 _settings.MicGain = MicGain.Value;
                 _settings.LoopGain = LoopGain.Value;
@@ -1420,10 +1564,14 @@ namespace Hearbud
                     OutputFolderText.Text = def;
                 }
 
-                if (!string.IsNullOrWhiteSpace(_settings.MicName) && _micDict.ContainsKey(_settings.MicName))
-                    MicCombo.SelectedItem = _settings.MicName;
-                if (!string.IsNullOrWhiteSpace(_settings.SpeakerName) && _spkDict.ContainsKey(_settings.SpeakerName))
-                    SpeakerCombo.SelectedItem = _settings.SpeakerName;
+                // Startup auto-select: a present favorite wins outright;
+                // otherwise restore the last-used name when still present.
+                if (!SelectDeviceChoice(MicCombo, _micDict, _settings.FavoriteMicName)
+                    && !string.IsNullOrWhiteSpace(_settings.MicName) && _micDict.ContainsKey(_settings.MicName))
+                    SelectDeviceChoice(MicCombo, _micDict, _settings.MicName);
+                if (!SelectDeviceChoice(SpeakerCombo, _spkDict, _settings.FavoriteSpeakerName)
+                    && !string.IsNullOrWhiteSpace(_settings.SpeakerName) && _spkDict.ContainsKey(_settings.SpeakerName))
+                    SelectDeviceChoice(SpeakerCombo, _spkDict, _settings.SpeakerName);
 
                 MicGain.Value  = _settings.MicGain;
                 LoopGain.Value = _settings.LoopGain;
@@ -1434,6 +1582,7 @@ namespace Hearbud
                 // include (the startup refresh above already ran).
                 ApplySideAvailability(_micDict.Count > 0, IncludeMicCheck, MicCombo);
                 ApplySideAvailability(_spkDict.Count > 0, RecordSysCheck, SpeakerCombo);
+                RefreshFavoriteUi();
 
                 // Output format, stems, limits, countdown and hotkeys now live
                 // in the Settings dialog and are already in _settings; just
@@ -1606,8 +1755,8 @@ namespace Hearbud
         private void UpdateTrayTooltip()
         {
             if (_trayIcon == null) return;
-            var spkName = SpeakerCombo.SelectedItem as string;
-            var micName = MicCombo.SelectedItem as string;
+            var spkName = SelectedDeviceName(SpeakerCombo);
+            var micName = SelectedDeviceName(MicCombo);
 
             _trayIcon.ToolTipText = _engine.IsRecording
                 ? (_engine.IsPaused

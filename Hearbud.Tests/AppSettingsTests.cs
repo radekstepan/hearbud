@@ -118,6 +118,43 @@ public class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void SaveLoad_RoundTrips_FavoriteNames()
+    {
+        var s = new AppSettings { FavoriteMicName = "My Mic", FavoriteSpeakerName = "My Speakers" };
+        s.Save();
+        var loaded = AppSettings.Load();
+        Assert.Equal("My Mic", loaded.FavoriteMicName);
+        Assert.Equal("My Speakers", loaded.FavoriteSpeakerName);
+    }
+
+    [Fact]
+    public void SaveLoad_FavoriteNamesCleared_RoundTrip()
+    {
+        var s = new AppSettings { FavoriteMicName = "Old Mic" };
+        s.Save();
+        s.FavoriteMicName = "";
+        s.Save();
+        Assert.Equal("", AppSettings.Load().FavoriteMicName);
+    }
+
+    [Fact]
+    public void Defaults_FavoriteNames_AreEmpty()
+    {
+        Assert.Equal("", new AppSettings().FavoriteMicName);
+        Assert.Equal("", new AppSettings().FavoriteSpeakerName);
+    }
+
+    [Fact]
+    public void Load_WhitespaceFavoriteNames_NormalizeToEmpty()
+    {
+        var json = """{"MicGain":1.0,"LoopGain":1.0,"Mp3BitrateKbps":192,"IncludeMic":true,"OutputDir":"/tmp","FavoriteMicName":"  ","FavoriteSpeakerName":""}""";
+        File.WriteAllText(ConfigPath, json);
+        var s = AppSettings.Load();
+        Assert.Equal("", s.FavoriteMicName);
+        Assert.Equal("", s.FavoriteSpeakerName);
+    }
+
+    [Fact]
     public void Save_ClearsLegacyMp3Quality()
     {
         var s = new AppSettings { Mp3Quality = "320 kbps" };

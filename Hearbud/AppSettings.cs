@@ -12,6 +12,12 @@ namespace Hearbud
         public string MicName { get; set; } = "";
         public string SpeakerName { get; set; } = "";
         public string LoopbackName { get; set; } = "Auto (match speaker)";
+
+        // Starred sources, favorite-toggled from the device headers (mic and
+        // speaker are independent). Auto-selected on startup and refresh when
+        // present; empty means no favorite. Stale names are ignored at use.
+        public string FavoriteMicName { get; set; } = "";
+        public string FavoriteSpeakerName { get; set; } = "";
         public string OutputDir { get; set; } =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Recordings");
 
@@ -125,6 +131,9 @@ namespace Hearbud
 
             if (string.IsNullOrWhiteSpace(OutputDir))
                 OutputDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Recordings");
+
+            if (string.IsNullOrWhiteSpace(FavoriteMicName)) FavoriteMicName = "";
+            if (string.IsNullOrWhiteSpace(FavoriteSpeakerName)) FavoriteSpeakerName = "";
 
             if (!TryNormalizeHotkey(StartHotkey, out var start))
                 StartHotkey = DefaultStartHotkey;
