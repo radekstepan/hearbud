@@ -60,6 +60,12 @@ namespace Hearbud
 
         private bool _uiReady;
 
+        // Tracks an automatic (not user-initiated) uncheck while a side has
+        // no devices, so the box can auto re-check when devices come back
+        // without ever overriding an explicit user mute.
+        private bool _micAutoOff;
+        private bool _spkAutoOff;
+
     private bool _disposed;
 
     // Click-glitch diagnostics: env dump once + 1 Hz lag/input summary, tail-capped.
@@ -326,10 +332,10 @@ namespace Hearbud
         /// Locks a source off while its side has no devices: the checkbox is
         /// unchecked and disabled so it cannot be ticked, and the dropdown is
         /// disabled with a cleared selection. Once a refresh finds 1+ devices
-        /// the checkbox is unlocked (checked state left as-is) and the
-        /// dropdown follows it again. While recording, sources are fixed for
-        /// the running file, so everything stays frozen but checked state is
-        /// never touched.
+        /// the box is unlocked; an automatic (not user-initiated) uncheck is
+        /// undone, but an explicit user mute is never overridden. Recording
+        /// still freezes everything. Also hides the side's star when there is
+        /// nothing to star.
         /// </summary>
         private void ApplySideAvailability(bool hasDevices,
             System.Windows.Controls.CheckBox box,
@@ -339,6 +345,7 @@ namespace Hearbud
             System.Windows.Controls.Button? fav =
                 ReferenceEquals(box, IncludeMicCheck) ? MicFavBtn :
                 ReferenceEquals(box, RecordSysCheck) ? SpkFavBtn : null;
+            bool isMic = ReferenceEquals(box, IncludeMicCheck);
             if (_engine.IsRecording)
             {
                 box.IsEnabled = false;
@@ -348,16 +355,25 @@ namespace Hearbud
             if (!hasDevices)
             {
                 combo.SelectedItem = null;
-                box.IsChecked = false;
+                if (box.IsChecked ?? true)
+                {
+                    // Only latch when the box was actually on: a user mute
+                    // stays a user mute (no auto-restore later).
+                    box.IsChecked = false;
+                    if (isMic) _micAutoOff = true;
+                    else _spkAutoOff = true;
+                }
                 box.IsEnabled = false;
                 combo.IsEnabled = false;
-                // No options for this source: hide its star (it cannot be
-                // clicked and has nothing to mark).
                 try { if (fav != null) fav.Visibility = Visibility.Collapsed; } catch { }
             }
             else
             {
                 box.IsEnabled = true;
+                // Undo only the automatic uncheck; an explicit user uncheck
+                // (no latch flag) is left alone.
+                if (isMic && _micAutoOff) { box.IsChecked = true; _micAutoOff = false; }
+                else if (!isMic && _spkAutoOff) { box.IsChecked = true; _spkAutoOff = false; }
                 combo.IsEnabled = box.IsChecked ?? true;
                 try { if (fav != null) fav.Visibility = Visibility.Visible; } catch { }
             }
@@ -1394,13 +1410,16 @@ namespace Hearbud
             {
                 // Persist current UI selections (_settings already holds the
                 // Settings-dialog values: bitrate, stems, limits, countdown).
+                // Never persist an automatic uncheck as a user mute: if the
+                // side is currently latched auto-off (no devices), save it as
+                // on so the source comes back on when devices are present.
                 _settings.MicName = SelectedDeviceName(MicCombo) ?? _settings.MicName;
                 _settings.SpeakerName = SelectedDeviceName(SpeakerCombo) ?? _settings.SpeakerName;
                 _settings.OutputDir = OutputFolderText.Text;
                 _settings.MicGain = MicGain.Value;
                 _settings.LoopGain = LoopGain.Value;
-                _settings.IncludeMic = IncludeMicCheck.IsChecked ?? true;
-                _settings.IncludeSystem = RecordSysCheck.IsChecked ?? true;
+                _settings.IncludeMic = _micAutoOff || (IncludeMicCheck.IsChecked ?? true);
+                _settings.IncludeSystem = _spkAutoOff || (RecordSysCheck.IsChecked ?? true);
                 _settings.Save();
             }
             catch { /* best-effort */ }
