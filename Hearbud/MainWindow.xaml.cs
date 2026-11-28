@@ -335,6 +335,10 @@ namespace Hearbud
             System.Windows.Controls.CheckBox box,
             System.Windows.Controls.ComboBox combo)
         {
+            // The star for this side (may not exist yet during InitializeComponent).
+            System.Windows.Controls.Button? fav =
+                ReferenceEquals(box, IncludeMicCheck) ? MicFavBtn :
+                ReferenceEquals(box, RecordSysCheck) ? SpkFavBtn : null;
             if (_engine.IsRecording)
             {
                 box.IsEnabled = false;
@@ -347,11 +351,15 @@ namespace Hearbud
                 box.IsChecked = false;
                 box.IsEnabled = false;
                 combo.IsEnabled = false;
+                // No options for this source: hide its star (it cannot be
+                // clicked and has nothing to mark).
+                try { if (fav != null) fav.Visibility = Visibility.Collapsed; } catch { }
             }
             else
             {
                 box.IsEnabled = true;
                 combo.IsEnabled = box.IsChecked ?? true;
+                try { if (fav != null) fav.Visibility = Visibility.Visible; } catch { }
             }
         }
 
@@ -507,15 +515,44 @@ namespace Hearbud
         {
             if (button == null) return;
             bool isFav = !string.IsNullOrEmpty(favorite) && selected == favorite;
-            // U+2605 BLACK STAR when the selection is starred, U+2606 WHITE STAR otherwise.
+            // U+2605 BLACK STAR (accent) when the selection is starred,
+            // U+2606 WHITE STAR (dimmed) otherwise.
             button.Content = isFav ? "\u2605" : "\u2606";
             try
             {
-                button.Foreground = isFav
-                    ? (System.Windows.Media.Brush)button.FindResource("AccentBrush")
-                    : (System.Windows.Media.Brush)button.FindResource("ControlDisabled");
+                button.Foreground = isFav ? FavoriteAccentBrush() : FavoriteDimBrush(button);
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Accent brush for a starred source, with a hardcoded fallback so a
+        /// missing <c>AccentBrush</c> resource can never leave the star
+        /// colorless. Matches <c>App.xaml</c> (#FFEA7D24).
+        /// </summary>
+        private static System.Windows.Media.Brush FavoriteAccentBrush()
+        {
+            try
+            {
+                if (System.Windows.Application.Current?.TryFindResource("AccentBrush")
+                    is System.Windows.Media.Brush brush)
+                    return brush;
+            }
+            catch { }
+            return new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromArgb(0xFF, 0xEA, 0x7D, 0x24));
+        }
+
+        /// <summary>Dimmed brush for an unstarred source (theme-aware with fallback).</summary>
+        private static System.Windows.Media.Brush FavoriteDimBrush(System.Windows.Controls.Button button)
+        {
+            try
+            {
+                if (button.TryFindResource("ControlDisabled") is System.Windows.Media.Brush brush)
+                    return brush;
+            }
+            catch { }
+            return System.Windows.Media.Brushes.Gray;
         }
 
         /// <summary>
