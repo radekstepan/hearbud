@@ -39,22 +39,84 @@
                                    Foreground="#FFFFD28A"
                                    AutomationProperties.Name="USB layout warning"/>
                     </Border>
-                    <CheckBox x:Name="IncludeMicCheck" Content="Microphone (Input)" FontWeight="SemiBold"
-                              IsChecked="True"
-                              Checked="OnIncludeSourceChanged" Unchecked="OnIncludeSourceChanged"
-                              ToolTip="Uncheck to mute the microphone — the input list is disabled and nothing is recorded from it"
-                              AutomationProperties.Name="Include microphone"/>
+                    <Grid HorizontalAlignment="Stretch">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="IncludeMicCheck" Grid.Column="0" Content="Microphone (Input)" FontWeight="SemiBold"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center"
+                                  IsChecked="True"
+                                  Checked="OnIncludeSourceChanged" Unchecked="OnIncludeSourceChanged"
+                                  ToolTip="Uncheck to mute the microphone — the input list is disabled and nothing is recorded from it"
+                                  AutomationProperties.Name="Include microphone"/>
+                        <Button x:Name="MicFavBtn" Grid.Column="1" Content="☆" FontSize="16"
+                                Width="24" Padding="0" Margin="8,0,0,0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Background="Transparent" BorderThickness="0"
+                                Foreground="{StaticResource ControlDisabled}"
+                                Cursor="Hand"
+                                Click="OnFavoriteMicClicked"
+                                ToolTip="Star the selected microphone as favorite"
+                                AutomationProperties.Name="Favorite microphone"/>
+                    </Grid>
                     <ComboBox x:Name="MicCombo"
                               Margin="0,4,0,0"
+                              SelectionChanged="OnDeviceSelectionChanged"
                               AutomationProperties.Name="Microphone Selection"
-                              AutomationProperties.HelpText="Select the microphone to record from"/>
-                    <CheckBox x:Name="RecordSysCheck" Content="Audio Output (to capture)" FontWeight="SemiBold"
-                              IsChecked="True" Margin="0,12,0,0"
-                              Checked="OnIncludeSourceChanged" Unchecked="OnIncludeSourceChanged"
-                              ToolTip="Uncheck to mute system audio — the output list is disabled and nothing is captured from it"
-                              AutomationProperties.Name="Include system audio"/>
+                              AutomationProperties.HelpText="Select the microphone to record from">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock x:Name="StarMark" Text="★ " Foreground="{StaticResource AccentBrush}" Visibility="Collapsed" DockPanel.Dock="Left"/>
+                                    <TextBlock Text="{Binding Name}"/>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                        <Setter TargetName="StarMark" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Grid Margin="0,12,0,0" HorizontalAlignment="Stretch">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <CheckBox x:Name="RecordSysCheck" Grid.Column="0" Content="Audio Output (to capture)" FontWeight="SemiBold"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center"
+                                  IsChecked="True"
+                                  Checked="OnIncludeSourceChanged" Unchecked="OnIncludeSourceChanged"
+                                  ToolTip="Uncheck to mute system audio — the output list is disabled and nothing is captured from it"
+                                  AutomationProperties.Name="Include system audio"/>
+                        <Button x:Name="SpkFavBtn" Grid.Column="1" Content="☆" FontSize="16"
+                                Width="24" Padding="0" Margin="8,0,0,0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Background="Transparent" BorderThickness="0"
+                                Foreground="{StaticResource ControlDisabled}"
+                                Cursor="Hand"
+                                Click="OnFavoriteSpeakerClicked"
+                                ToolTip="Star the selected output as favorite"
+                                AutomationProperties.Name="Favorite output"/>
+                    </Grid>
                     <ComboBox x:Name="SpeakerCombo" Margin="0,4,0,0"
-                              AutomationProperties.Name="Output device selection"/>
+                              SelectionChanged="OnDeviceSelectionChanged"
+                              AutomationProperties.Name="Output device selection">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock x:Name="StarMark" Text="★ " Foreground="{StaticResource AccentBrush}" Visibility="Collapsed" DockPanel.Dock="Left"/>
+                                    <TextBlock Text="{Binding Name}"/>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                                        <Setter TargetName="StarMark" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
                 </StackPanel>
             </GroupBox>
 
