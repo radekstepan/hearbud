@@ -115,4 +115,20 @@ public class EncodedMixEncoderTests : IDisposable
         Assert.NotNull(error);
         Assert.False(File.Exists(outPath));
     }
+
+    [Fact]
+    public void CancelledEncode_LeavesNoPartialFile()
+    {
+        string wav = WriteWav(Path.Combine(_tmp, "mix.wav"), 48000, 2, 1.0);
+        string opus = Path.Combine(_tmp, "cancelled.opus");
+        using var cts = new CancellationTokenSource();
+
+        var ex = Assert.Throws<OperationCanceledException>(() =>
+            EncodedMixEncoder.TryEncode(
+                MixOutputFormat.Opus, wav, opus,
+                _ => cts.Cancel(), cts.Token, out _));
+
+        Assert.NotNull(ex);
+        Assert.False(File.Exists(opus));
+    }
 }

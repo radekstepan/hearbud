@@ -37,6 +37,7 @@ namespace Hearbud
             if (string.IsNullOrWhiteSpace(wavPath) || string.IsNullOrWhiteSpace(outPath)) return false;
 
             IStemProxyEncoder? encoder = null;
+            bool failed = false;
             try
             {
                 using var reader = new WaveFileReader(wavPath);
@@ -95,17 +96,33 @@ namespace Hearbud
             }
             catch (OperationCanceledException)
             {
+                failed = true;
                 throw;
             }
             catch (Exception ex)
             {
+                failed = true;
                 error = ex;
                 return false;
             }
             finally
             {
+                // Dispose before cleanup: the encoder owns the file stream, so a
+                // delete while it is open would fail on Windows.
                 try { encoder?.Dispose(); } catch { }
+                // A half-written container is not playable; the WAV master stays.
+                if (failed) TryDelete(outPath);
             }
+        }
+
+        /// <summary>Removes a partial encode; best-effort, safe when the file never existed.</summary>
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { /* the caller only reports the encode as failed */ }
         }
 
         private static IStemProxyEncoder Create(
