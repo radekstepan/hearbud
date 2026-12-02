@@ -37,6 +37,7 @@ namespace Hearbud
         public static MixOutputFormat Parse(string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return MixOutputFormat.Mp3;
+            value = value.Trim();
             if (string.Equals(value, "wav", StringComparison.OrdinalIgnoreCase)) return MixOutputFormat.Wav;
             if (string.Equals(value, "opus", StringComparison.OrdinalIgnoreCase)) return MixOutputFormat.Opus;
             return MixOutputFormat.Mp3;
