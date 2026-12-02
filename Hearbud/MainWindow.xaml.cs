@@ -938,7 +938,8 @@ namespace Hearbud
                 MicDeviceId = wantMic && micName != null ? _micDict[micName].DeviceID : null,
                 Mp3BitrateKbps = GetSelectedBitrateKbps(),
                 IncludeMic = wantMic,
-                WriteStems = _settings.WriteStems
+                WriteStems = _settings.WriteStems,
+                StemProxies = StemProxyPolicy.Parse(_settings.StemProxies)
             };
         }
 

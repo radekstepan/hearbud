@@ -188,6 +188,10 @@ public sealed class RecorderEngine : IDisposable
 - `IncludeMic` - Whether to include mic (unchecked → software-mute while idle; excluded from the recording device set)
 - `IncludeSystem` - Whether to include system audio (same soft-mute/exclude behavior; at-least-one required: "Keep system audio or microphone on to record.")
 - `WriteStems` - Save separate mic/system stems (false = mix only, ~1x I/O)
+- `StemProxies` - Live upload proxies of the stems: `"off"` (default) | `"mp3"` | `"opus"`.
+  Written during capture on the writer thread; WAV masters are still produced.
+  Fixed bitrates (`StemProxyPolicy`): MP3 system 128k / mic mono 96k, Opus system 96k /
+  mic mono 48k. Mic is always folded to mono. Failure is per-proxy and non-fatal.
 
 **Legacy Handling:**
 - Old configs used `Mp3Quality` string (e.g., "192 kbps")
@@ -349,6 +353,41 @@ StopAsync() called
           ▼
    RaiseStatus(Stopped)
 ```
+
+### Live Stem Proxies (In-Process)
+
+Optional, **off by default** (`AppSettings.StemProxies = "off" | "mp3" | "opus"`).
+Nothing on the Stop path reads these files, so the post-process encode above is
+unchanged and the proxies are purely additive.
+
+```
+WASAPI callback ──► EnqueueWrite(target, pcm16) ──► _writeQueue
+                                                        │
+                                              DiskWriteLoop (background)
+                                                        │
+                        ┌───────────────────────────────┴──────────────┐
+                        ▼                                              ▼
+                 WaveWriter (master)                    StemProxySet.WriteSystem/WriteMic
+                                                                       │
+                                                     ┌─────────────────┴──────────────┐
+                                                     ▼                                ▼
+                                        MediaFoundationEncoder              OpusOggWriteStream
+                                        (MP3, system 128k / mic 96k)       (Opus, Concurrentus,
+                                                                            system 96k / mic 48k)
+```
+
+**Rules:**
+- Encoders run only on the writer thread, never in a WASAPI callback.
+- Mic is folded to mono and system to at most stereo (`StemProxyPolicy.DownmixPcm16`),
+  so the proxy is ~12x smaller than the WAV master.
+- Bitrates are fixed (no UI sprawl): they are transparent for voice at meeting scale.
+- Construction and writes are fail-soft: a missing MP3 encoder or an IO error
+  disables that one proxy, logs once, and leaves the WAV master path untouched.
+- The proxy owns its `FileStream`: CSCore's path-based `CreateMP3Encoder` leaks the
+  stream (`_disposeBaseStream = false`), which would keep the file locked at Stop.
+- `StopAsync` drains the queue, then finalizes both containers, so the files are
+  complete before `RaiseStatus(Stopped)` and the paths ride along in
+  `EngineStatusEventArgs.OutputPathSystemProxy` / `OutputPathMicProxy`.
 
 ---
 

@@ -29,6 +29,13 @@ namespace Hearbud
         // If 0, means "Original (WAV)". Otherwise, it's the MP3 bitrate.
         public int Mp3BitrateKbps { get; set; } = 192;
 
+        // Live upload proxies of the mic/system stems ("off" | "mp3" | "opus").
+        // Off by default: opt-in, since it costs a little CPU while recording.
+        // Fixed bitrates live in StemProxyPolicy (MP3 128k sys / 96k mono mic,
+        // Opus 96k sys / 48k mono mic). WAV masters are still written.
+        public const string DefaultStemProxies = "off";
+        public string StemProxies { get; set; } = DefaultStemProxies;
+
         public double MicGain { get; set; } = 1.0;
         public double LoopGain { get; set; } = 1.0;
         public bool IncludeMic { get; set; } = true;
@@ -119,6 +126,8 @@ namespace Hearbud
             MicGain = Math.Clamp(MicGain, 0.0, 3.0);
             LoopGain = Math.Clamp(LoopGain, 0.0, 10.0);
             Mp3BitrateKbps = Mp3BitrateKbps == 0 ? 0 : Math.Clamp(Mp3BitrateKbps, 64, 320);
+            // Unknown proxy tags (older/newer config, hand edits) fall back to off.
+            StemProxies = StemProxyPolicy.Tag(StemProxyPolicy.Parse(StemProxies));
 
             if (double.IsNaN(AutoStopMinutes) || AutoStopMinutes < 0) AutoStopMinutes = 0;
             else AutoStopMinutes = Math.Min(AutoStopMinutes, 24 * 60);

@@ -20,6 +20,7 @@ namespace Hearbud
         private readonly int _origCountdown;
         private readonly int _origBitrate;
         private readonly bool _origStems;
+        private readonly string _origStemProxies;
         private readonly string _origStart;
         private readonly string _origPause;
         private readonly string _origStop;
@@ -33,6 +34,7 @@ namespace Hearbud
             _origCountdown = settings.CountdownSeconds;
             _origBitrate = settings.Mp3BitrateKbps;
             _origStems = settings.WriteStems;
+            _origStemProxies = settings.StemProxies;
             _origStart = settings.StartHotkey;
             _origPause = settings.PauseHotkey;
             _origStop = settings.StopHotkey;
@@ -54,6 +56,9 @@ namespace Hearbud
             UpdateBitrateEnabled();
 
             WriteStemsCheck.IsChecked = _settings.WriteStems;
+            StemProxyCombo.SelectedValue = StemProxyPolicy.Tag(StemProxyPolicy.Parse(_settings.StemProxies));
+            if (StemProxyCombo.SelectedItem as ComboBoxItem == null)
+                StemProxyCombo.SelectedValue = "off";
             LimitMinutesText.Text = _settings.AutoStopMinutes > 0 ? _settings.AutoStopMinutes.ToString(CultureInfo.InvariantCulture) : "";
             LimitSizeMbText.Text = _settings.AutoStopSizeMb > 0 ? _settings.AutoStopSizeMb.ToString(CultureInfo.InvariantCulture) : "";
             SplitInsteadOfStopCheck.IsChecked = _settings.SplitInsteadOfStop;
@@ -132,6 +137,9 @@ namespace Hearbud
         {
             _settings.Mp3BitrateKbps = GetSelectedBitrateKbps();
             _settings.WriteStems = WriteStemsCheck.IsChecked ?? true;
+            string? proxyTag = (StemProxyCombo.SelectedItem as ComboBoxItem)?.Tag as string
+                ?? StemProxyCombo.SelectedValue as string;
+            _settings.StemProxies = StemProxyPolicy.Tag(StemProxyPolicy.Parse(proxyTag));
             _settings.AutoStopMinutes = ParseNonNegativeMinutes(LimitMinutesText.Text);
             _settings.AutoStopSizeMb = ParseNonNegativeSizeMb(LimitSizeMbText.Text);
             _settings.SplitInsteadOfStop = SplitInsteadOfStopCheck.IsChecked ?? false;
@@ -151,6 +159,7 @@ namespace Hearbud
             _settings.CountdownSeconds = _origCountdown;
             _settings.Mp3BitrateKbps = _origBitrate;
             _settings.WriteStems = _origStems;
+            _settings.StemProxies = _origStemProxies;
             _settings.StartHotkey = _origStart;
             _settings.PauseHotkey = _origPause;
             _settings.StopHotkey = _origStop;

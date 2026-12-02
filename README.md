@@ -17,6 +17,9 @@ Record your PC’s **system audio (WASAPI loopback)** and your **microphone** at
   - Mix WAV is **32-bit PCM** (configurable) to avoid an extra 16-bit quantization step before MP3.
   - **Soft clipping** (tanh) on the mix prevents harsh distortion if gains are pushed.
   - **TPDF dither** applied when writing 16-bit PCM (mic/system WAVs) to reduce low-level crunch.
+  - **Live stem proxies** (optional): encode `*-system` + `*-mic` to MP3 or Opus *while recording*,
+    so an upload-sized pair is ready the moment you stop. Mic is folded to mono; bitrates are
+    fixed and transparent. WAV masters are still written.
 
 - **Smart alignment**
   - Loopback is the **clock source**. Mic is buffered in a ring and pulled to match loopback chunks.

@@ -79,13 +79,16 @@ namespace Hearbud
         public EngineStatusEventArgs(
             EngineStatusKind kind, string message, bool success = false,
             string? outputPathSystem = null, string? outputPathMic = null,
-            string? outputPathMix = null, string? outputPathMp3 = null)
+            string? outputPathMix = null, string? outputPathMp3 = null,
+            string? outputPathSystemProxy = null, string? outputPathMicProxy = null)
         {
             Kind = kind; Message = message; Success = success;
             OutputPathSystem = outputPathSystem ?? "";
             OutputPathMic    = outputPathMic    ?? "";
             OutputPathMix    = outputPathMix    ?? "";
             OutputPathMp3    = outputPathMp3    ?? "";
+            OutputPathSystemProxy = outputPathSystemProxy ?? "";
+            OutputPathMicProxy    = outputPathMicProxy    ?? "";
         }
         public EngineStatusKind Kind { get; }
         public string Message { get; }
@@ -94,6 +97,10 @@ namespace Hearbud
         public string OutputPathMic { get; }
         public string OutputPathMix { get; }
         public string OutputPathMp3 { get; }
+        /// <summary>Live system-stem proxy (.mp3/.opus); empty when the proxy is off or failed.</summary>
+        public string OutputPathSystemProxy { get; }
+        /// <summary>Live mic-stem proxy (.mp3/.opus); empty when the proxy is off or failed.</summary>
+        public string OutputPathMicProxy { get; }
     }
 
     public sealed class RecorderStartOptions
@@ -107,6 +114,12 @@ namespace Hearbud
         public string DumpDir { get; set; } = "";
         /// <summary>GAP-07: when false, only mix (+MP3) is written; skips *-system/-mic stems (1x I/O). Default true for compat.</summary>
         public bool WriteStems { get; set; } = true;
+        /// <summary>
+        /// Live upload proxies of the two stems (WAV masters are still written).
+        /// Off by default so existing users see no change. Requires
+        /// <see cref="WriteStems"/>: the proxies are fed from the same blocks.
+        /// </summary>
+        public StemProxyFormat StemProxies { get; set; } = StemProxyFormat.Off;
     }
 
     // --- ASYNC WRITER DEFINITIONS ---
@@ -273,6 +286,11 @@ namespace Hearbud
         private string _pathMp3 = "";
         private int _kbps = 192;
         private bool _writeStems = true;
+        // Live stem proxies (null = off). Fed only from DiskWriteLoop.
+        private StemProxySet? _stemProxies;
+        // Proxy output paths, empty when the proxy for that stem is not running.
+        private string _pathSysProxy = "";
+        private string _pathMicProxy = "";
 
         private string _logPath = "";
         private StreamWriter? _log;
@@ -1089,6 +1107,31 @@ namespace Hearbud
             }
             _wavMix = new WaveWriter(_pathMix, new CSCore.WaveFormat(_outRate, _mixUse32Bit ? 32 : 16, _outChannels));
 
+            // Live stem proxies: optional, off by default, built on the same
+            // settings that produced the WAV masters so both files agree.
+            TryDispose(ref _stemProxies);
+            _pathSysProxy = "";
+            _pathMicProxy = "";
+            if (_writeStems && opts.StemProxies != StemProxyFormat.Off)
+            {
+                string ext = StemProxyPolicy.Extension(opts.StemProxies);
+                string sysProxy = UniquePath(Path.Combine(outDir, $"{baseName}-system{ext}"));
+                string micProxy = UniquePath(Path.Combine(outDir, $"{baseName}-mic{ext}"));
+                _stemProxies = StemProxySet.TryCreate(opts.StemProxies, sysProxy, micProxy, _outRate, _outChannels);
+                if (_stemProxies != null)
+                {
+                    _pathSysProxy = _stemProxies.SystemPath ?? "";
+                    _pathMicProxy = _stemProxies.MicPath ?? "";
+                    Info($"Live stem proxies enabled ({StemProxyPolicy.Tag(opts.StemProxies)}): " +
+                         $"system={(string.IsNullOrEmpty(_pathSysProxy) ? "off" : _pathSysProxy)} " +
+                         $"mic={(string.IsNullOrEmpty(_pathMicProxy) ? "off" : _pathMicProxy)}");
+                }
+                else
+                {
+                    Warn($"Live stem proxies requested ({StemProxyPolicy.Tag(opts.StemProxies)}) but none could be created; WAV stems continue.");
+                }
+            }
+
             // Initialize Async Write Queue and Task
             // Capacity is set to handle ~10 seconds of buffering if disk stalls completely.
             _writeQueue = new BlockingCollection<AudioWriteJob>(
@@ -1217,6 +1260,12 @@ namespace Hearbud
             bool okSys, okMic, okMix;
             bool okMp3 = false;
             (okSys, okMic, okMix) = FinalizeWavFiles();
+
+            // 2b. Finalize the live stem proxies. The encoder threads are idle
+            // here (the write queue is drained and closed above), so this only
+            // writes the trailer/headers. Failure keeps the WAV masters valid.
+            bool okSysProxy, okMicProxy;
+            (okSysProxy, okMicProxy) = FinalizeStemProxies();
             
             bool doMp3Encoding = _kbps > 0;
             Exception? encEx = null;
@@ -1327,14 +1376,17 @@ namespace Hearbud
             TryDispose(ref _log);
             _logPath = ""; 
 
-            bool anyOk = okSys || okMic || okMix || okMp3;
+            bool anyOk = okSys || okMic || okMix || okMp3 || okSysProxy || okMicProxy;
             RaiseStatus(
                 EngineStatusKind.Stopped,
                 anyOk ? "Saved file(s)" : $"Recording stopped (empty){(encEx != null ? " – MP3 failed" : "")}",
                 success: anyOk,
-                outputPathSystem: _pathSys, outputPathMic: _pathMic, outputPathMix: _pathMix, outputPathMp3: _pathMp3);
+                outputPathSystem: _pathSys, outputPathMic: _pathMic, outputPathMix: _pathMix, outputPathMp3: _pathMp3,
+                outputPathSystemProxy: okSysProxy ? _pathSysProxy : "",
+                outputPathMicProxy: okMicProxy ? _pathMicProxy : "");
 
             _pathSys = _pathMic = _pathMix = _pathMp3 = "";
+            _pathSysProxy = _pathMicProxy = "";
         }
 
         public void StopMonitor() => StopInternal(fullStop: true);
@@ -1361,6 +1413,11 @@ namespace Hearbud
             }
             catch { }
             try { _writeQueue?.Dispose(); } catch { }
+
+            // Proxies are fed from the writer thread, so they must be finalized
+            // only after it has drained — otherwise a late block could reach a
+            // closed container (or be silently dropped).
+            _ = FinalizeStemProxies();
 
             StopInternal(fullStop: true);
             CloseDumpStreams();
@@ -1410,6 +1467,24 @@ namespace Hearbud
             return (okSys, okMic, okMix);
         }
 
+        /// <summary>
+        /// Idempotent live-proxy finalize. Writes both container trailers and
+        /// releases the encoders, then reports which proxy files ended up
+        /// non-empty. Safe from StopAsync and Dispose (second call is a no-op).
+        /// </summary>
+        private (bool okSys, bool okMic) FinalizeStemProxies()
+        {
+            try { _stemProxies?.Finish(); } catch (Exception ex) { Warn($"Stem proxy finalize failed: {ex.Message}"); }
+            try { TryDispose(ref _stemProxies); } catch { }
+            return (ProxyFileOk(_pathSysProxy), ProxyFileOk(_pathMicProxy));
+        }
+
+        private static bool ProxyFileOk(string path)
+        {
+            try { return !string.IsNullOrEmpty(path) && File.Exists(path) && new FileInfo(path).Length > 0; }
+            catch { return false; }
+        }
+
         private void WriteDump(FileStream? stream, float[] data, int count)
         {
             if (stream == null || count <= 0) return;
@@ -1444,6 +1519,13 @@ namespace Hearbud
                             case AudioFileTarget.System: _wavSys?.Write(job.Data, 0, job.Count); break;
                             case AudioFileTarget.Mic:    _wavMic?.Write(job.Data, 0, job.Count); break;
                             case AudioFileTarget.Mix:    _wavMix?.Write(job.Data, 0, job.Count); break;
+                        }
+                        // Encoders run here, never in a WASAPI callback. A proxy
+                        // failure disables only itself (see StemProxySet).
+                        switch (job.Target)
+                        {
+                            case AudioFileTarget.System: _stemProxies?.WriteSystem(job.Data, job.Count); break;
+                            case AudioFileTarget.Mic:    _stemProxies?.WriteMic(job.Data, job.Count); break;
                         }
                     }
                     catch (Exception ex)
@@ -2927,9 +3009,11 @@ namespace Hearbud
         private void RaiseStatus(
             EngineStatusKind kind, string message, bool success = false,
             string? outputPathSystem = null, string? outputPathMic = null,
-            string? outputPathMix = null, string? outputPathMp3 = null)
+            string? outputPathMix = null, string? outputPathMp3 = null,
+            string? outputPathSystemProxy = null, string? outputPathMicProxy = null)
             => Status?.Invoke(this, new EngineStatusEventArgs(
-                kind, message, success, outputPathSystem, outputPathMic, outputPathMix, outputPathMp3));
+                kind, message, success, outputPathSystem, outputPathMic, outputPathMix, outputPathMp3,
+                outputPathSystemProxy, outputPathMicProxy));
 
         private static string UniquePath(string path)
         {
