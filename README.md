@@ -1,6 +1,6 @@
 # Hearbud
 
-Record your PC’s **system audio (WASAPI loopback)** and your **microphone** at the same time, with live meters, adjustable gains, and one-click export to **MP3**. Built for meetings, streams, and quick captures - inspired by the classic “earbud taped to the mic” hack, but without the tape. 😉
+Record your PC’s **system audio (WASAPI loopback)** and your **microphone** at the same time, with live meters, adjustable gains, and one-click export to **MP3 or Opus**. Built for meetings, streams, and quick captures - inspired by the classic “earbud taped to the mic” hack, but without the tape. 😉
 
 ![App screenshot](screenshot.png)
 
@@ -11,12 +11,16 @@ Record your PC’s **system audio (WASAPI loopback)** and your **microphone** at
     - `*-system.wav` (raw system/loopback)
     - `*-mic.wav` (raw microphone, auto-converted to match loopback format)
     - `*-mix.wav` (system + mic sum, normalized only on overs so in-range audio stays bit-transparent)
-  - After stop, the mix is encoded to `*.mp3`.
+  - After stop, the mix is encoded to `*.mp3` or `*.opus` (Settings → Output Format).
+    Quality is speech-tuned and fixed (MP3 128k / Opus 96k), so there are no bitrate presets.
 
 - **Quality-focused pipeline**
-  - Mix WAV is **32-bit PCM** (configurable) to avoid an extra 16-bit quantization step before MP3.
+  - Mix WAV is **32-bit PCM** (configurable) to avoid an extra 16-bit quantization step before encoding.
   - **Soft clipping** (tanh) on the mix prevents harsh distortion if gains are pushed.
   - **TPDF dither** applied when writing 16-bit PCM (mic/system WAVs) to reduce low-level crunch.
+  - **Live stem proxies** (optional): encode `*-system` + `*-mic` to MP3 or Opus *while recording*,
+    so an upload-sized pair is ready the moment you stop. Mic is folded to mono; bitrates are
+    fixed and transparent. WAV masters are still written.
 
 - **Smart alignment**
   - Loopback is the **clock source**. Mic is buffered in a ring and pulled to match loopback chunks.
@@ -28,7 +32,7 @@ Record your PC’s **system audio (WASAPI loopback)** and your **microphone** at
   - Independent **Mic** and **System** gains affect both meters and mix balance.
 
 - **Ergonomics**
-  - **Settings dialog** for output format + **MP3 bitrate** (96–320 kbps), stems, auto-stop limits, countdown, and remappable hotkeys.
+  - **Settings dialog** for output format (WAV / WAV + MP3 / WAV + Opus), stems, auto-stop limits, countdown, and remappable hotkeys.
   - Non-clobbering filenames (`foo (1).wav`, `foo (2).mp3`, etc.).
   - Session log (`*.txt`) written next to outputs; per-second diagnostics include FIFO under/overruns and mic backlog (latency) snapshots.
   - **Ctrl+R** to start, **Ctrl+P** to pause/resume, **Ctrl+S** to stop.
@@ -105,7 +109,7 @@ Code coverage is collected via `coverlet.collector`:
 dotnet test --collect:"XPlat Code Coverage"
 ```
 
-For manual/integration testing checklists (audio hardware, gain controls, MP3 encoding, edge cases), see [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#testing-guidelines).
+For manual/integration testing checklists (audio hardware, gain controls, MP3/Opus encoding, edge cases), see [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#testing-guidelines).
 
 ---
 

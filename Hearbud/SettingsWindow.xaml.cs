@@ -18,8 +18,9 @@ namespace Hearbud
         private readonly double _origSizeMb;
         private readonly bool _origSplit;
         private readonly int _origCountdown;
-        private readonly int _origBitrate;
+        private readonly string _origMixFormat;
         private readonly bool _origStems;
+        private readonly string _origStemProxies;
         private readonly string _origStart;
         private readonly string _origPause;
         private readonly string _origStop;
@@ -31,8 +32,9 @@ namespace Hearbud
             _origSizeMb = settings.AutoStopSizeMb;
             _origSplit = settings.SplitInsteadOfStop;
             _origCountdown = settings.CountdownSeconds;
-            _origBitrate = settings.Mp3BitrateKbps;
+            _origMixFormat = settings.MixFormat;
             _origStems = settings.WriteStems;
+            _origStemProxies = settings.StemProxies;
             _origStart = settings.StartHotkey;
             _origPause = settings.PauseHotkey;
             _origStop = settings.StopHotkey;
@@ -43,17 +45,15 @@ namespace Hearbud
 
         private void LoadFromSettings()
         {
-            bool wavOnly = _settings.Mp3BitrateKbps == 0;
-            OutputFormatCombo.SelectedValue = wavOnly ? "wav" : "mp3";
+            OutputFormatCombo.SelectedValue = MixFormatPolicy.Tag(_settings.MixOutput);
             if (OutputFormatCombo.SelectedItem as ComboBoxItem == null)
-                OutputFormatCombo.SelectedValue = "mp3";
-            string bitrateTag = wavOnly ? "192" : _settings.Mp3BitrateKbps.ToString(CultureInfo.InvariantCulture);
-            OutputQualityCombo.SelectedValue = bitrateTag;
-            if (OutputQualityCombo.SelectedItem as ComboBoxItem == null)
-                OutputQualityCombo.SelectedValue = "192";
-            UpdateBitrateEnabled();
+                OutputFormatCombo.SelectedValue = MixFormatPolicy.Tag(MixOutputFormat.Mp3);
 
             WriteStemsCheck.IsChecked = _settings.WriteStems;
+            StemProxyCombo.SelectedValue = StemProxyPolicy.Tag(StemProxyPolicy.Parse(_settings.StemProxies));
+            if (StemProxyCombo.SelectedItem as ComboBoxItem == null)
+                StemProxyCombo.SelectedValue = "off";
+            UpdateStemProxyEnabled();
             LimitMinutesText.Text = _settings.AutoStopMinutes > 0 ? _settings.AutoStopMinutes.ToString(CultureInfo.InvariantCulture) : "";
             LimitSizeMbText.Text = _settings.AutoStopSizeMb > 0 ? _settings.AutoStopSizeMb.ToString(CultureInfo.InvariantCulture) : "";
             SplitInsteadOfStopCheck.IsChecked = _settings.SplitInsteadOfStop;
@@ -64,50 +64,43 @@ namespace Hearbud
             StopHotkeyBox.Text = _settings.StopHotkey;
         }
 
-        private bool IsMp3Included()
+        /// <summary>
+        /// Proxies are fed from the same blocks as the WAV stems, so turning
+        /// stems off makes them impossible. Mirror that in the UI instead of
+        /// letting the engine silently produce nothing.
+        /// </summary>
+        private void OnWriteStemsChanged(object sender, RoutedEventArgs e)
+        {
+            UpdateStemProxyEnabled();
+        }
+
+        private void UpdateStemProxyEnabled()
+        {
+            try
+            {
+                if (StemProxyCombo == null) return;
+                bool stemsOn = WriteStemsCheck.IsChecked ?? true;
+                StemProxyCombo.IsEnabled = stemsOn;
+                if (StemProxyHint != null)
+                {
+                    StemProxyHint.Text = stemsOn
+                        ? "Written while recording, so uploads can start before Stop. Adds a few % CPU."
+                        : "Requires \u201CSave separate mic/system stems\u201D above.";
+                }
+            }
+            catch { }
+        }
+
+        private MixOutputFormat GetSelectedMixFormat()
         {
             try
             {
                 string? tag = (OutputFormatCombo.SelectedItem as ComboBoxItem)?.Tag as string
                     ?? OutputFormatCombo.SelectedValue as string;
-                if (string.Equals(tag, "wav", StringComparison.OrdinalIgnoreCase)) return false;
-                if (string.Equals(tag, "mp3", StringComparison.OrdinalIgnoreCase)) return true;
+                return MixFormatPolicy.Parse(tag);
             }
             catch { }
-            return true;
-        }
-
-        private void UpdateBitrateEnabled()
-        {
-            try
-            {
-                if (OutputQualityCombo != null)
-                    OutputQualityCombo.IsEnabled = IsMp3Included();
-            }
-            catch { }
-        }
-
-        private void OnOutputFormatChanged(object sender, SelectionChangedEventArgs e)
-        {
-            UpdateBitrateEnabled();
-        }
-
-        private int GetSelectedBitrateKbps()
-        {
-            try
-            {
-                if (!IsMp3Included()) return 0;
-                int kb = 192;
-                if (OutputQualityCombo.SelectedItem is ComboBoxItem item &&
-                    item.Tag is string s && int.TryParse(s, out var parsedKb))
-                    kb = parsedKb;
-                else if (OutputQualityCombo.SelectedValue is string kbpsStr && int.TryParse(kbpsStr, out var kbpsParsed))
-                    kb = kbpsParsed;
-                if (kb == 0) return 0;
-                return Math.Clamp(kb, 64, 320);
-            }
-            catch { }
-            return 192;
+            return MixOutputFormat.Mp3;
         }
 
         private static double ParseNonNegativeMinutes(string? text)
@@ -130,8 +123,11 @@ namespace Hearbud
 
         private void OnOk(object sender, RoutedEventArgs e)
         {
-            _settings.Mp3BitrateKbps = GetSelectedBitrateKbps();
+            _settings.MixFormat = MixFormatPolicy.Tag(GetSelectedMixFormat());
             _settings.WriteStems = WriteStemsCheck.IsChecked ?? true;
+            string? proxyTag = (StemProxyCombo.SelectedItem as ComboBoxItem)?.Tag as string
+                ?? StemProxyCombo.SelectedValue as string;
+            _settings.StemProxies = StemProxyPolicy.Tag(StemProxyPolicy.Parse(proxyTag));
             _settings.AutoStopMinutes = ParseNonNegativeMinutes(LimitMinutesText.Text);
             _settings.AutoStopSizeMb = ParseNonNegativeSizeMb(LimitSizeMbText.Text);
             _settings.SplitInsteadOfStop = SplitInsteadOfStopCheck.IsChecked ?? false;
@@ -149,8 +145,9 @@ namespace Hearbud
             _settings.AutoStopSizeMb = _origSizeMb;
             _settings.SplitInsteadOfStop = _origSplit;
             _settings.CountdownSeconds = _origCountdown;
-            _settings.Mp3BitrateKbps = _origBitrate;
+            _settings.MixFormat = _origMixFormat;
             _settings.WriteStems = _origStems;
+            _settings.StemProxies = _origStemProxies;
             _settings.StartHotkey = _origStart;
             _settings.PauseHotkey = _origPause;
             _settings.StopHotkey = _origStop;

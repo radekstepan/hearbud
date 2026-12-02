@@ -86,7 +86,7 @@ public class ModelTests
         Assert.Equal("", e.OutputPathSystem);
         Assert.Equal("", e.OutputPathMic);
         Assert.Equal("", e.OutputPathMix);
-        Assert.Equal("", e.OutputPathMp3);
+        Assert.Equal("", e.OutputPathMixEncoded);
     }
 
     [Fact]
@@ -97,18 +97,18 @@ public class ModelTests
             outputPathSystem: "/a/sys.wav",
             outputPathMic: "/a/mic.wav",
             outputPathMix: "/a/mix.wav",
-            outputPathMp3: "/a/out.mp3");
+            outputPathMixEncoded: "/a/out.opus");
 
         Assert.Equal("/a/sys.wav", e.OutputPathSystem);
         Assert.Equal("/a/mic.wav", e.OutputPathMic);
         Assert.Equal("/a/mix.wav", e.OutputPathMix);
-        Assert.Equal("/a/out.mp3", e.OutputPathMp3);
+        Assert.Equal("/a/out.opus", e.OutputPathMixEncoded);
     }
 
     [Fact]
     public void EngineStatusEventArgs_EncodingKind()
     {
-        var e = new EngineStatusEventArgs(EngineStatusKind.Encoding, "Encoding MP3…");
+        var e = new EngineStatusEventArgs(EngineStatusKind.Encoding, "Encoding Opus…");
         Assert.Equal(EngineStatusKind.Encoding, e.Kind);
     }
 
@@ -119,8 +119,8 @@ public class ModelTests
         => Assert.True(new RecorderStartOptions().IncludeMic);
 
     [Fact]
-    public void RecorderStartOptions_Default_Mp3BitrateKbps_Is192()
-        => Assert.Equal(192, new RecorderStartOptions().Mp3BitrateKbps);
+    public void RecorderStartOptions_Default_MixFormat_IsMp3()
+        => Assert.Equal(MixOutputFormat.Mp3, new RecorderStartOptions().MixFormat);
 
     [Fact]
     public void RecorderStartOptions_Default_OutputPath_IsEmpty()
@@ -143,14 +143,14 @@ public class ModelTests
             LoopbackDeviceId = "dev-123",
             MicDeviceId = "mic-456",
             IncludeMic = false,
-            Mp3BitrateKbps = 320
+            MixFormat = MixOutputFormat.Opus
         };
 
         Assert.Equal("/tmp/test", opts.OutputPath);
         Assert.Equal("dev-123", opts.LoopbackDeviceId);
         Assert.Equal("mic-456", opts.MicDeviceId);
         Assert.False(opts.IncludeMic);
-        Assert.Equal(320, opts.Mp3BitrateKbps);
+        Assert.Equal(MixOutputFormat.Opus, opts.MixFormat);
     }
 
     // ── LevelSource enum ─────────────────────────────────────────────────────

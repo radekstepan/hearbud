@@ -39,7 +39,7 @@ namespace Hearbud
             => Path.Combine(outDir, $"{baseName}.hearbud-session.json");
 
         public static void Begin(string outDir, string baseName,
-            string sys, string mic, string mix, string mp3,
+            string sys, string mic, string mix, string mixEncoded,
             int sampleRate, int channels, int mixBits)
         {
             try
@@ -54,7 +54,7 @@ namespace Hearbud
                     MixBits = mixBits,
                 };
                 m.Paths["system"] = sys; m.Paths["mic"] = mic;
-                m.Paths["mix"] = mix; m.Paths["mp3"] = mp3;
+                m.Paths["mix"] = mix; m.Paths["mixEncoded"] = mixEncoded;
                 WriteAtomic(PathFor(outDir, baseName), m);
             }
             catch { }

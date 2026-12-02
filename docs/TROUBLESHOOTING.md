@@ -8,7 +8,7 @@ This document covers common issues, error messages, and solutions for Hearbud us
 - [Recording Problems](#recording-problems)
 - [Output File Issues](#output-file-issues)
 - [Performance and Glitches](#performance-and-glitches)
-- [MP3 Encoding Issues](#mp3-encoding-issues)
+- [Mix Encoding Issues (MP3 / Opus)](#mix-encoding-issues-mp3--opus)
 - [Crash and Log Analysis](#crash-and-log-analysis)
 - [Developer-Specific Issues](#developer-specific-issues)
 
@@ -369,13 +369,13 @@ Get-Service -Name "AudioSrv"
 - Hearbud flushes on Stop; if app crashed mid-record, WAV may lack proper header
 - Try importing raw data into Audacity (import raw, set 16-bit PCM, 48kHz stereo, Little-endian)
 
-#### MP3 File Not Encoded but Listed
+#### Encoded Mix File Not Created but Listed
 
-**Symptom:** Only WAV files exist, MP3 file from session log not found
+**Symptom:** Only WAV files exist, the `.mp3`/`.opus` from the session log is missing
 
 **Diagnosis:** Session log shows:
 ```
-[...] INFO Mix WAV missing or empty; skipping MP3 encode.
+[...] INFO Mix WAV missing or empty; skipping mix encode.
 ```
 
 **Solution:**
@@ -384,7 +384,7 @@ Get-Service -Name "AudioSrv"
 
 #### Media Foundation Not Available
 
-**Symptom:** MP3 encoding fails with CSCore error
+**Symptom:** MP3 encoding fails (CSCore/Media Foundation). Opus is managed and unaffected.
 
 **Diagnosis:** Windows Media Foundation codecs missing (rare on Windows 10/11)
 
@@ -516,58 +516,54 @@ Get-Service -Name "AudioSrv"
 
 ---
 
-## MP3 Encoding Issues
+## Mix Encoding Issues (MP3 / Opus)
 
-### MP3 File Not Created
+### Encoded Mix File Not Created
 
-**Symptom:** Stop recording, only WAV files exist, no `.mp3`
+**Symptom:** Stop recording, only WAV files exist, no `.mp3`/`.opus`
 
 **Causes:**
 
-#### Format Set to "WAV master" (MP3 Off)
+#### Format Set to "WAV master" (encoding off)
 
 **Diagnosis:** Settings → Output Format shows "WAV master" selected
 
 **Solution:**
-- Select "WAV + MP3" and a bit rate (e.g., "192 kbps")
-- `Mp3BitrateKbps` becomes > 0, enables encoding
+- Select "WAV + MP3" or "WAV + Opus"
+- Quality is fixed for speech (MP3 128k, Opus 96k) — there is no bitrate control
 
-#### MP3 Encoding Failed
+#### Encoding Failed
 
 **Diagnosis:** Session log shows:
 ```
-[...] INFO Info: Encoding MP3: ... @ 192kbps
+[...] INFO Info: Encoding MP3: ... @ 128kbps
 [...] ERROR Error: MP3 encode: CSCore.MediaFoundation.MediaFoundationException
 ```
 
 **Solution:**
-- See [Media Foundation Not Available](#file-corrupt-or-wont-play)
+- MP3 needs Media Foundation (Windows). Choose "WAV + Opus" for the
+  managed encoder, or see [Media Foundation Not Available](#file-corrupt-or-wont-play)
+- The WAV masters are still saved when the encode fails.
 
-### MP3 File Smaller Than Expected / Poor Quality
+### Encoded Mix Sounds Poor
 
-**Symptom:** MP3 sounds bad, or size is tiny
+**Symptom:** MP3/Opus sounds bad, or the file is tiny
 
-**Cause:** Bit rate too low
+**Cause:** Quality is fixed for speech; music-heavy mixes may sound thin
 
 **Solution:**
-- Increase bit rate: 192 kbps minimum for music, 128 kbps for speech
-- Check Settings → MP3 Bitrate (96–320 kbps)
+- Keep the WAV master and encode/copy it with your own tools for music
+- Check that the mix itself is not clipping (CLIP light while recording)
 
-**Bit Rate Guide:**
-- 96 kbps: Acceptable for speech, low-quality music
-- 128 kbps: OK for streaming, casual listening
-- 192 kbps: Standard quality, most use cases
-- 256-320 kbps: High-quality, near-transparent
+### Encoding Progress Stuck
 
-### MP3 Encoding Progress Stuck
-
-**Symptom:** Progress bar freezes during "Encoding MP3..." phase
+**Symptom:** Progress bar freezes during "Encoding MP3..." / "Encoding Opus..." phase
 
 **Causes:**
 
 #### Disk Full / No Space
 
-**Diagnosis:** Check free space; MP3 encoding writes to disk
+**Diagnosis:** Check free space; encoding writes to disk
 
 **Solution:** Free up space
 
@@ -575,11 +571,11 @@ Get-Service -Name "AudioSrv"
 
 **Diagnosis:** UI unresponsive but no error
 
-**Possible Cause:** MP3 encoding thread deadlock (rare)
+**Possible Cause:** Encoding thread deadlock (rare)
 
 **Solution:**
 - Restart Hearbud
-- Check MP3 file: If partial, it's an encoding interruption, try again
+- Check the encoded file: If partial, it's an encoding interruption, try again
 
 ---
 

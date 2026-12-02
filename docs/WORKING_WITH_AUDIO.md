@@ -35,7 +35,7 @@ The number of bits per audio sample:
 
 **Hearbud's Output:**
 - System/Mic WAVs: 16-bit PCM (standard, widely compatible)
-- Mix WAV: 32-bit float (preserves headroom before MP3 encoding)
+- Mix WAV: 32-bit float (preserves headroom before MP3/Opus encoding)
 
 ### Channels
 

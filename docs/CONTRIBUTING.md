@@ -40,6 +40,7 @@ hearbud/
 │   ├── SettingsWindow.xaml           # Settings dialog layout
 │   ├── SettingsWindow.xaml.cs        # Settings dialog code-behind
 │   ├── RecorderEngine.cs             # Core audio engine
+│   ├── StemProxyEncoder.cs           # Live MP3/Opus stem proxies (upload-ready)
 │   ├── UsbTopology.cs                # Shared-USB-hub probe
 │   ├── UiDiagnostics.cs              # UI-health diagnostics helpers
 │   ├── HistoryStore.cs               # Session history JSON (unwired from UI)
@@ -499,18 +500,30 @@ Since Hearbud is a desktop app interacting with audio hardware, testing requires
 
 #### Gain Controls
 
-- [ ] Increase mic gain to 2.0x, record, verify louder mic in mix
+- [ ] Increase mic gain above 2.0x, verify louder mic in mix and the warning banner under the slider
 - [ ] Decrease mic gain to 0.5x, record, verify quieter mic
 - [ ] Test loop gain similarly
 - [ ] Set both to max (3.0x), verify no clipping (soft clip active)
 
-#### MP3 Encoding
+#### Mix Encoding (MP3 / Opus)
 
-- [ ] Set Settings → Output Format to "WAV + MP3", bitrate to "192 kbps"
-- [ ] Record, verify `*.mp3` file created
+- [ ] Set Settings → Output Format to "WAV + MP3"
+- [ ] Record, verify `*.mp3` file created at the fixed speech bitrate (128k)
 - [ ] Compare mix.wav and mix.mp3: should sound similar
-- [ ] Test "WAV master" format: Only WAVs, no MP3
-- [ ] Verify progress bar shows during encoding
+- [ ] Set "WAV + Opus", record, verify `*.opus` decodes (`ffplay`/`opusinfo`)
+- [ ] Test "WAV master" format: Only WAVs, no encoded copy
+- [ ] Verify the progress bar shows during encoding
+
+#### Live Stem Proxies
+
+- [ ] Settings → Live stem proxies = "Off" (default): no `*-system.mp3`/`*-mic.mp3` appear
+- [ ] Set "MP3 — system 128k, mic mono 96k", record ~10 s with speech + system audio, Stop
+- [ ] Verify `*-system.mp3` (stereo) and `*-mic.mp3` (mono) exist next to the WAVs
+- [ ] Verify both proxies play in a normal player and the mic is centre-panned (mono)
+- [ ] Verify the WAV masters are unchanged and still complete
+- [ ] Set "Opus — system 96k, mic mono 48k", repeat; verify `.opus` files decode
+      (`ffplay`/`opusinfo`), and that files exist *before* Stop is pressed
+- [ ] With the proxy on, confirm no write-queue drops and no audio glitches in the session log
 
 #### Edge Cases
 

@@ -863,7 +863,7 @@ namespace Hearbud
                 // Worst-case write rate: mix float32 stereo @48kHz = 48000*2*4 = 384 kB/s (~23 MB/min),
                 // plus 2x int16 stems adds another ~384 kB/s when WriteStems is on (~46 MB/min total,
                 // ~2.8 GB for a 1 h session). Thresholds are conservative fixed floors, not estimates:
-                // warn below 500 MB (~20 min headroom), block below 100 MB (a few minutes + MP3 temp).
+                // warn below 500 MB (~20 min headroom), block below 100 MB (a few minutes + encode temp).
                 if (!CheckDiskSpaceAndWritable(outDir))
                     return;
 
@@ -936,9 +936,10 @@ namespace Hearbud
                 OutputPath = Path.Combine(outDir, baseName),
                 LoopbackDeviceId = wantSys && spkName != null ? _spkDict[spkName].DeviceID : null,
                 MicDeviceId = wantMic && micName != null ? _micDict[micName].DeviceID : null,
-                Mp3BitrateKbps = GetSelectedBitrateKbps(),
+                MixFormat = _settings.MixOutput,
                 IncludeMic = wantMic,
-                WriteStems = _settings.WriteStems
+                WriteStems = _settings.WriteStems,
+                StemProxies = StemProxyPolicy.Parse(_settings.StemProxies)
             };
         }
 
@@ -987,7 +988,7 @@ namespace Hearbud
         /// <summary>
         /// GAP-09 split: StopAsync finalizes the current files, then StartAsync
         /// opens a new set with an incremented " (2)", " (3)" suffix. NOT
-        /// sample-accurate: there is a short gap covering queue drain + MP3 encode
+        /// sample-accurate: there is a short gap covering queue drain + mix encode
         /// of the finished part (StopAsync posts the Stopped status, suppressed
         /// here so no "saved" dialog pops mid-session).
         /// </summary>
@@ -1026,7 +1027,7 @@ namespace Hearbud
         private async void OnStop(object? sender, RoutedEventArgs? e)
         {
             // GAP-09: an auto-stop/split is already driving StopAsync; a concurrent
-            // manual Stop could double-encode the MP3. The auto path finishes the
+            // manual Stop could double-encode the mix. The auto path finishes the
             // stop (or split, after which Stop stays available) on its own.
             if (_autoActionRunning) return;
             StopBtn.IsEnabled = false;
@@ -1106,9 +1107,12 @@ namespace Hearbud
         private void UpdateGainLabels()
         {
             if (MicGainLabel == null || LoopGainLabel == null) return;
-            MicGainLabel.Text  = Dbfs.FormatGain(MicGain.Value)
-                + (MicGain.Value > 2.0 ? " — high, move mic closer" : "");
+            MicGainLabel.Text  = Dbfs.FormatGain(MicGain.Value);
             LoopGainLabel.Text = Dbfs.FormatGain(LoopGain.Value);
+            // The high-gain note is its own banner under the slider: inlining it
+            // in the 130px value column clipped it at the right edge.
+            if (MicGainWarningBanner != null)
+                MicGainWarningBanner.Visibility = MicGain.Value > 2.0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private volatile float _micPeak;
@@ -1649,18 +1653,6 @@ namespace Hearbud
             {
                 CrashLog.LogAndShow("LoadSettingsToUi", ex);
             }
-        }
-
-        /// <summary>
-        /// GAP-09 #9 mapping (Settings-dialog owned): the single persisted
-        /// value drives the engine. 0 = WAV master, otherwise WAV + MP3 at
-        /// that bitrate (clamped to 64..320 for legacy configs).
-        /// </summary>
-        private int GetSelectedBitrateKbps()
-        {
-            int kb = _settings.Mp3BitrateKbps;
-            if (kb == 0) return 0;
-            return Math.Clamp(kb, 64, 320);
         }
 
         /// <summary>Opens the Settings dialog; rebuilds hotkey gestures on OK.</summary>

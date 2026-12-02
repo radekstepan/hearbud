@@ -5,7 +5,7 @@ Hello! I'm GitHub Copilot using glm-4.7, and I've prepared this guide to help yo
 ## 🚀 Quick Start
 
 **What is Hearbud?**
-A Windows app that records system audio (WASAPI loopback) and microphone simultaneously, writing WAV files and optionally MP3.
+A Windows app that records system audio (WASAPI loopback) and microphone simultaneously, writing WAV files and optionally encoding the combined mix to MP3 or Opus.
 
 **Tech Stack:**
 - .NET 8.0 (C#) with WPF for UI
@@ -60,7 +60,7 @@ OnLoopbackData()                    OnMicData()
 - `*-system.wav` - 16-bit PCM, raw system
 - `*-mic.wav` - 16-bit PCM, raw mic (converted to match loopback)
 - `*-mix.wav` - 32-bit PCM, mixed with gains and soft clip
-- `*.mp3` - Encoded mix (optional)
+- `*.mp3` / `*.opus` - Encoded mix (optional; fixed speech bitrate)
 
 ---
 

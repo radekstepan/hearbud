@@ -76,7 +76,7 @@ public class WriterFailureTests : IDisposable
     public void Manifest_Begin_Unclosed_ScanFinds_MarkClosed_ScanClears()
     {
         string dir = Path.Combine(_tmp, "s"); Directory.CreateDirectory(dir);
-        SessionManifest.Begin(dir, "rec-x", "s.wav", "m.wav", "x.wav", "x.mp3", 48000, 2, 32);
+        SessionManifest.Begin(dir, "rec-x", "s.wav", "m.wav", "x.wav", "x.opus", 48000, 2, 32);
         string mp = SessionManifest.PathFor(dir, "rec-x");
         Assert.True(File.Exists(mp));
         var open = SessionManifest.ScanUnclosed(dir);
