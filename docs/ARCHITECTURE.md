@@ -19,7 +19,7 @@ The app produces three files:
 1. `<base>-system.wav` - Raw system/loopback audio (16-bit PCM)
 2. `<base>-mic.wav` - Raw microphone audio (16-bit PCM, converted to match loopback format)
 3. `<base>-mix.wav` - Mixed audio with configurable gains and soft clipping (32-bit PCM by default)
-4. Optional: `<base>.mp3` - Encoded MP3 version of the mix
+4. Optional: `<base>.mp3` or `<base>.opus` - Encoded copy of the mix
 
 ---
 
@@ -167,7 +167,7 @@ public sealed class RecorderEngine : IDisposable
 - Sets `_recording = false`
 - Drains write queue: calls `_writeQueue.CompleteAdding()` and awaits `_writeTask`
 - **Critical:** WAV headers are finalized on `Dispose` after queue drains
-- Encodes MP3 (post-process) on thread pool thread
+- Encodes the mix to MP3 or Opus (post-process, fixed speech bitrate) on a thread pool thread
 - Closes session log file
 
 ##### `Dispose()`
@@ -183,7 +183,9 @@ public sealed class RecorderEngine : IDisposable
 **Key Properties:**
 - `MicName`, `SpeakerName` - Last selected devices
 - `OutputDir` - Default save folder
-- `Mp3BitrateKbps` - MP3 encoding bitrate (0 = Original/WAV only)
+- `MixFormat` - Encoded copy of the combined mix: `"wav"` (master only) | `"mp3"` (default) | `"opus"`.
+  No bitrate preset: speech-tuned fixed quality lives in `MixFormatPolicy`
+  (MP3 128k stereo / Opus 96k stereo); encodes fold to at most two channels.
 - `MicGain`, `LoopGain` - Persisted gain values
 - `IncludeMic` - Whether to include mic (unchecked → software-mute while idle; excluded from the recording device set)
 - `IncludeSystem` - Whether to include system audio (same soft-mute/exclude behavior; at-least-one required: "Keep system audio or microphone on to record.")
@@ -194,9 +196,11 @@ public sealed class RecorderEngine : IDisposable
   mic mono 48k. Mic is always folded to mono. Failure is per-proxy and non-fatal.
 
 **Legacy Handling:**
-- Old configs used `Mp3Quality` string (e.g., "192 kbps")
-- Migration logic parses numeric value from legacy string
-- When loading new configs lacking `Mp3BitrateKbps`, regex extracts bitrate from `Mp3Quality`
+- Old configs used `Mp3Quality` string (e.g., "192 kbps"); `Mp3BitrateKbps` then expressed
+  the container choice as a bitrate (0 = WAV master, >0 = MP3)
+- `Validate` maps a present legacy `Mp3BitrateKbps` (0 → `"wav"`, else → `"mp3"`) into
+  `MixFormat`, then nulls it; both legacy fields are dropped on save
+- Unknown `MixFormat` tags fall back to `"mp3"`
 
 ### 5. Dbfs (Static Utility)
 **Purpose:** Audio level calculations and formatting
@@ -206,7 +210,7 @@ public sealed class RecorderEngine : IDisposable
 - `ToDbfs(double peakLin)` - Converts linear peak to dBFS clamped to -60 dB floor
 
 ### 6. SettingsWindow / SettingsWindow.xaml + .xaml.cs
-**Purpose:** Modal dialog for everything that left the main window: output format + MP3 bitrate, stems toggle, auto-stop/split limits, pre-record countdown, remappable hotkeys
+**Purpose:** Modal dialog for everything that left the main window: output format (WAV / WAV + MP3 / WAV + Opus, fixed quality), stems toggle, auto-stop/split limits, pre-record countdown, remappable hotkeys
 
 **Key Responsibilities:**
 - Edits the live `AppSettings` in place (hotkeys apply + save immediately on capture); OK persists the rest (`AppSettings.Save()`) and the main window rebuilds input bindings; Cancel restores the snapshot taken at open
@@ -338,16 +342,16 @@ StopAsync() called
 └─────────────────────┘
           │
           ▼
-   if Mp3BitrateKbps > 0
+   if MixFormatPolicy.IsEncoded(MixFormat)
           │
           ▼
 ┌─────────────────────┐   Task.Run on thread pool
 │ Task.Run {          │◄────────────────────────────────►
 │   WaveFileReader   │   Read mix.wav in chunks (64KB)
 │   Convert to 16-bit│   (if mix is 32-bit)
-│   MediaFoundation  │   encoder.Write(chunk)
-│   encoder.Write()  │   Report progress via event
-│ }                  │
+│   Fold >2ch to 2ch │   StemProxyPolicy.DownmixPcm16
+│   MP3 / Opus encode│   encoder.Write(chunk)
+│ }                  │   Report progress via event
 └─────────────────────┘
           │
           ▼
@@ -412,8 +416,8 @@ WASAPI callback ──► EnqueueWrite(target, pcm16) ──► _writeQueue
 **Rationale:**
 - Users can later remix or edit individual tracks in DAW/audacity
 - System/mic WAVs are 16-bit (standard, widely compatible)
-- Mix WAV is 32-bit (headroom for before MP3 encoding)
-- Avoids lossy capture step even if final output is MP3
+- Mix WAV is 32-bit (headroom for before MP3/Opus encoding)
+- Avoids lossy capture step even if the final output is encoded
 
 ### 3. Async I/O with BlockingCollection
 **Decision:** All disk writes happen on a background thread via a job queue.
@@ -473,7 +477,7 @@ Insertion point is safe if ever needed: `TryPopFixedFrame` returns two aligned 4
 **Decision:** Time/size auto-stop/split (Settings dialog: `LimitMinutesText`/`LimitSizeMbText`, `SplitInsteadOfStopCheck`): engine `TotalMixBytesWritten`/`RecordElapsed` getters, 1 s `_limitTimer` poll, split = stop + `(N)` restart.
 Hotkeys: `Start/Pause/StopHotkey` settings (`Ctrl+R/P/S` defaults, converter-validated), capture boxes + reset in the Settings dialog, `RebuildInputBindings` on startup/change.
 Countdown + in-window transport + tray: `CountdownSeconds` (0/3/5/10, cancellable via footer Cancel) runs before guard/engine start; elapsed time and Pause/Stop stay in the main window footer (no separate mini-bar window); tray Pause/Stop items + balloon tips (no icon swap: single ico).
-Format picker (#9 mapping-only, Settings dialog): `OutputFormatCombo` (WAV master / WAV + MP3) + bitrate-only combo map to the same `Mp3BitrateKbps` (0 vs kbps); no engine change, no sample-rate override by design (loopback stays bit-exact).
+Format picker (Settings dialog): `OutputFormatCombo` (WAV master / WAV + MP3 / WAV + Opus) maps to `MixFormat` (`"wav" | "mp3" | "opus"`); the bitrate is fixed in `MixFormatPolicy` (speech), so there is no presets control. No sample-rate override by design (loopback stays bit-exact).
 Removed in the compact-window round: the mic/system sound-test buttons, the recent-sessions history list, and the startup WAV repair scan. `HistoryStore` (JSON log), `SessionManifest` (crash bookkeeping — engine still calls `Begin`/`MarkClosed`) and `WavRepair` (header fix + `ScanUnclosed`/`RepairUnclosed`) remain in the tree with test coverage, but no UI currently writes history or runs the recovery scan.
 
 ### 6. Conditional limiter (tanh only on overs) + memoryless mix cap + mix headroom
@@ -494,12 +498,12 @@ Removed in the compact-window round: the mic/system sound-test buttons, the rece
 
 **Note:** Only applied to system/mic 16-bit WAVs, not 32-bit mix.
 
-### 8. 32-bit Mix for MP3 Quality
+### 8. 32-bit Mix for Encoded Quality
 **Decision:** Mix WAV is written as 32-bit PCM (configurable).
 
 **Rationale:**
-- Avoids extra 16-bit quantization step before MP3 encoding
-- MP3 encoder's own quantization (psychoacoustic) is the only loss
+- Avoids extra 16-bit quantization step before MP3/Opus encoding
+- The encoder's own quantization (psychoacoustic) is the only loss
 - 16-bit → MP3 would have two quantization steps, more perceptible
 
 ---
@@ -558,14 +562,14 @@ Removed in the compact-window round: the mic/system sound-test buttons, the rece
 | Mic overrun (FIFO over cap) | Drop-oldest + `_micOverrunBlocks`, throttled Warn | Bounded ~2 s cap; never grows unbounded |
 | Queue full (disk stall) | Drops data to avoid callback stall | Logged immediately on first drop, then every 100 drops |
 | Device disappears during record | Detach lost source, silence-bridge, backoff re-open same file | `HandleDeviceDisconnectedAsync` + `DetachSource`/`ReopenLostSourceLoopAsync`; `FinalizeWavFiles` keeps headers valid; plug-in resumes via `TryResumeLostSourcesAsync` |
-| MP3 encode failure | Logs error, WAVs still saved | User gets WAV files even if MP3 fails |
+| Mix encode failure | Logs error, WAVs still saved | User gets WAV files even if MP3/Opus fails |
 
 ### Configuration Gotchas
 
 1. **Legacy Config Compatibility**
-   - Oldconfigs used `Mp3Quality` string; new use `Mp3BitrateKbps` int
-   - Migration logic in `AppSettings.Load()` parses string → int
-   - `Mp3Quality` is nulled on save to prevent confusion
+   - Old configs used `Mp3Quality` string, then `Mp3BitrateKbps` int (0 = WAV master)
+   - `Validate` migrates a present `Mp3BitrateKbps` into `MixFormat` (`0 → "wav"`, else `"mp3"`)
+   - Both legacy fields are nulled on save; the bitrate presets are gone (fixed in `MixFormatPolicy`)
 
 2. **Loopback Follows the Selected Speaker**
    - There is no separate loopback picker: loopback captures the selected speaker endpoint

@@ -52,8 +52,8 @@ public class AppSettingsTests : IDisposable
         => Assert.True(new AppSettings().IncludeMic);
 
     [Fact]
-    public void Defaults_Mp3BitrateKbps_Is192()
-        => Assert.Equal(192, new AppSettings().Mp3BitrateKbps);
+    public void Defaults_MixFormat_IsMp3()
+        => Assert.Equal("mp3", new AppSettings().MixFormat);
 
     [Fact]
     public void Defaults_OutputDir_IsNotEmpty()
@@ -86,19 +86,46 @@ public class AppSettingsTests : IDisposable
     }
 
     [Fact]
-    public void SaveLoad_RoundTrips_Mp3BitrateKbps()
+    public void SaveLoad_RoundTrips_MixFormat()
     {
-        var s = new AppSettings { Mp3BitrateKbps = 128 };
+        var s = new AppSettings { MixFormat = "opus" };
         s.Save();
-        Assert.Equal(128, AppSettings.Load().Mp3BitrateKbps);
+        Assert.Equal("opus", AppSettings.Load().MixFormat);
     }
 
     [Fact]
-    public void SaveLoad_ZeroBitrate_IsPreserved()
+    public void SaveLoad_WavMixFormat_IsPreserved()
     {
-        var s = new AppSettings { Mp3BitrateKbps = 0 };
+        var s = new AppSettings { MixFormat = "wav" };
         s.Save();
-        Assert.Equal(0, AppSettings.Load().Mp3BitrateKbps);
+        Assert.Equal("wav", AppSettings.Load().MixFormat);
+    }
+
+    [Fact]
+    public void Load_LegacyZeroBitrate_MapsToWav()
+    {
+        var json = """{"MicGain":1.0,"LoopGain":1.0,"Mp3BitrateKbps":0,"IncludeMic":true,"OutputDir":"/tmp"}""";
+        File.WriteAllText(ConfigPath, json);
+        Assert.Equal("wav", AppSettings.Load().MixFormat);
+    }
+
+    [Fact]
+    public void Load_LegacyBitrate_MapsToMp3()
+    {
+        var json = """{"MicGain":1.0,"LoopGain":1.0,"Mp3BitrateKbps":192,"IncludeMic":true,"OutputDir":"/tmp"}""";
+        File.WriteAllText(ConfigPath, json);
+        Assert.Equal("mp3", AppSettings.Load().MixFormat);
+    }
+
+    [Fact]
+    public void Save_DropsLegacyBitrate()
+    {
+        var s = new AppSettings { Mp3BitrateKbps = 320 };
+        s.Save();
+        var doc = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        if (doc.RootElement.TryGetProperty("Mp3BitrateKbps", out var prop))
+            Assert.Equal(JsonValueKind.Null, prop.ValueKind);
+        Assert.Equal("mp3", AppSettings.Load().MixFormat);
     }
 
     [Fact]
@@ -187,21 +214,21 @@ public class AppSettingsTests : IDisposable
     }
 
     [Fact]
-    public void Load_ClampsBitrateBelow64_To64()
+    public void Load_UnknownMixFormat_FallsBackToMp3()
     {
-        var json = """{"MicGain":1.0,"LoopGain":1.0,"Mp3BitrateKbps":32,"IncludeMic":true,"OutputDir":"/tmp"}""";
+        var json = """{"MicGain":1.0,"LoopGain":1.0,"MixFormat":"flac","IncludeMic":true,"OutputDir":"/tmp"}""";
         File.WriteAllText(ConfigPath, json);
         var s = AppSettings.Load();
-        Assert.Equal(64, s.Mp3BitrateKbps);
+        Assert.Equal("mp3", s.MixFormat);
     }
 
     [Fact]
-    public void Load_ClampsBitrateAbove320_To320()
+    public void Load_MixFormatIsCanonicalised()
     {
-        var json = """{"MicGain":1.0,"LoopGain":1.0,"Mp3BitrateKbps":999,"IncludeMic":true,"OutputDir":"/tmp"}""";
+        var json = """{"MicGain":1.0,"LoopGain":1.0,"MixFormat":"OPUS","IncludeMic":true,"OutputDir":"/tmp"}""";
         File.WriteAllText(ConfigPath, json);
         var s = AppSettings.Load();
-        Assert.Equal(320, s.Mp3BitrateKbps);
+        Assert.Equal("opus", s.MixFormat);
     }
 
     [Fact]
@@ -219,7 +246,7 @@ public class AppSettingsTests : IDisposable
         File.WriteAllText(ConfigPath, "{{{{ not valid json %%%%");
         var s = AppSettings.Load();
         Assert.Equal(1.0, s.MicGain);
-        Assert.Equal(192, s.Mp3BitrateKbps);
+        Assert.Equal("mp3", s.MixFormat);
     }
 
     [Fact]
@@ -228,7 +255,7 @@ public class AppSettingsTests : IDisposable
         if (File.Exists(ConfigPath)) File.Delete(ConfigPath);
         var s = AppSettings.Load();
         Assert.Equal(1.0, s.MicGain);
-        Assert.Equal(192, s.Mp3BitrateKbps);
+        Assert.Equal("mp3", s.MixFormat);
     }
 
     // ── Independent clamping ──────────────────────────────────────────────────

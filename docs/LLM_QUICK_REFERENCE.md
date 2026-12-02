@@ -6,13 +6,13 @@ This document provides a condensed overview of the Hearbud codebase, optimized f
 
 ## Project Overview
 
-**Hearbud** is a Windows desktop application that captures system audio (WASAPI loopback) and microphone simultaneously, writes WAVs, and optionally encodes MP3. Built with .NET 8, WPF, and CSCore audio library.
+**Hearbud** is a Windows desktop application that captures system audio (WASAPI loopback) and microphone simultaneously, writes WAVs, and optionally encodes the mixed file to MP3 or Opus. Built with .NET 8, WPF, and CSCore audio library.
 
 **Key Output Files:**
 - `*-system.wav` - 16-bit PCM, raw system audio
 - `*-mic.wav` - 16-bit PCM, raw microphone
 - `*-mix.wav` - 32-bit PCM, mixed audio with gains and soft clip
-- `*.mp3` - Encoded mix (optional)
+- `*.mp3` / `*.opus` - Encoded mix (optional; fixed speech bitrate)
 
 ---
 
@@ -190,9 +190,9 @@ public void Dispose() {
 **File:** `~/.hearbud_config.json` (per user)
 
 **Legacy Compatibility:**
-- Old config: `Mp3Quality = "192 kbps"` (string)
-- New config: `Mp3BitrateKbps = 192` (int)
-- Migration: Regex parse on load, null `Mp3Quality` on save
+- Old config: `Mp3Quality = "192 kbps"` (string), then `Mp3BitrateKbps = 192` (int)
+- Migration: a present `Mp3BitrateKbps` maps to `MixFormat` (0 = `"wav"`, else `"mp3"`);
+  both legacy fields are nulled on save
 
 **Key Settings:**
 | Property | Type | Default | Notes |
@@ -200,7 +200,7 @@ public void Dispose() {
 | `MicName` | string | "" | Last selected mic device |
 | `SpeakerName` | string | "" | Last selected speaker |
 | `OutputDir` | string | `~/Music/Recordings` | Save location |
-| `Mp3BitrateKbps` | int | 192 | 0 = Original (WAV only) |
+| `MixFormat` | string | `"mp3"` | Encoded mix: `"wav"` (master only) / `"mp3"` / `"opus"`; fixed bitrate in `MixFormatPolicy` |
 | `MicGain` | double | 1.0 | Linear multiplier (slider 0.0–3.0) |
 | `LoopGain` | double | 1.0 | Linear multiplier (slider 0.0–3.0) |
 | `IncludeMic` / `IncludeSystem` | bool | true | Include source (idle soft-mute; excluded from record set) |
@@ -262,8 +262,8 @@ public void Dispose() {
 **Check:** Session log backlog values
 **Fix:** Normally handled; if severe, consider device change/driver
 
-### 6. MP3 Encode Failure (Mix WAV Empty)
-**Symptom:** Only system/mic WAVs, no MP3
+### 6. Mix Encode Failure (Mix WAV Empty)
+**Symptom:** Only system/mic WAVs, no encoded mix
 **Check:** `*_mix.wav` exists and non-empty
 **Fix:** Disk write failed; check permissions/space
 

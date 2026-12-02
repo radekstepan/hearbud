@@ -5,6 +5,9 @@
 // (crash-safe headers, lossless); these encoders run in parallel on the background writer
 // thread so an MP3/Opus file is complete the moment recording stops — no post-process wait.
 //
+// The same MP3/Opus encoders are reused by EncodedMixEncoder for the post-process copy of the
+// combined mix, so the stem proxies and the mix export share one codec implementation.
+//
 // Cost profile (measured upstream, documented in docs/ARCHITECTURE.md):
 // - MP3 via Media Foundation: ~5-10% of one core for both stems on a slow laptop.
 // - Opus via Concentus (managed, pure C#): similar or lower, no native DLL to ship.

@@ -22,12 +22,23 @@ namespace Hearbud
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Recordings");
 
         // Legacy display string kept for backward compat.
-        // When loading an old config, this is used to populate Mp3BitrateKbps.
         // It is not actively used or saved by new versions.
         public string? Mp3Quality { get; set; }
 
-        // If 0, means "Original (WAV)". Otherwise, it's the MP3 bitrate.
-        public int Mp3BitrateKbps { get; set; } = 192;
+        // Legacy mix-quality input: 0 meant "WAV master", >0 the MP3 bitrate.
+        // Bitrate presets were dropped (speech is encoded at fixed bitrates in
+        // MixFormatPolicy), so this only exists to migrate old configs and is
+        // nulled out on Save.
+        public int? Mp3BitrateKbps { get; set; }
+
+        // Lossy encoding of the combined mix: "wav" (WAV master only) | "mp3" | "opus".
+        // The bitrate is chosen automatically in MixFormatPolicy.
+        public const string DefaultMixFormat = "mp3";
+        public string MixFormat { get; set; } = DefaultMixFormat;
+
+        /// <summary>Parsed <see cref="MixFormat"/>; unknown/empty falls back to MP3.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public MixOutputFormat MixOutput => MixFormatPolicy.Parse(MixFormat);
 
         // Live upload proxies of the mic/system stems ("off" | "mp3" | "opus").
         // Off by default: opt-in, since it costs a little CPU while recording.
@@ -125,7 +136,13 @@ namespace Hearbud
         {
             MicGain = Math.Clamp(MicGain, 0.0, 3.0);
             LoopGain = Math.Clamp(LoopGain, 0.0, 10.0);
-            Mp3BitrateKbps = Mp3BitrateKbps == 0 ? 0 : Math.Clamp(Mp3BitrateKbps, 64, 320);
+            // Configs written before MixFormat existed expressed this as a
+            // bitrate: 0 = WAV master, anything else = MP3. Presets are gone,
+            // so only the container choice survives.
+            if (Mp3BitrateKbps is int legacyKbps)
+                MixFormat = legacyKbps > 0 ? "mp3" : "wav";
+            MixFormat = MixFormatPolicy.Tag(MixFormatPolicy.Parse(MixFormat));
+            Mp3BitrateKbps = null;
             // Unknown proxy tags (older/newer config, hand edits) fall back to off.
             StemProxies = StemProxyPolicy.Tag(StemProxyPolicy.Parse(StemProxies));
 
@@ -165,8 +182,9 @@ namespace Hearbud
         {
             try
             {
-                // To avoid confusion with legacy configs, we null out the old field.
+                // To avoid confusion with legacy configs, we null out the old fields.
                 this.Mp3Quality = null;
+                this.Mp3BitrateKbps = null;
                 var json = JsonSerializer.Serialize(this, IndentedOptions);
                 File.WriteAllText(ConfigPath, json);
             }

@@ -500,18 +500,19 @@ Since Hearbud is a desktop app interacting with audio hardware, testing requires
 
 #### Gain Controls
 
-- [ ] Increase mic gain to 2.0x, record, verify louder mic in mix
+- [ ] Increase mic gain above 2.0x, verify louder mic in mix and the warning banner under the slider
 - [ ] Decrease mic gain to 0.5x, record, verify quieter mic
 - [ ] Test loop gain similarly
 - [ ] Set both to max (3.0x), verify no clipping (soft clip active)
 
-#### MP3 Encoding
+#### Mix Encoding (MP3 / Opus)
 
-- [ ] Set Settings → Output Format to "WAV + MP3", bitrate to "192 kbps"
-- [ ] Record, verify `*.mp3` file created
+- [ ] Set Settings → Output Format to "WAV + MP3"
+- [ ] Record, verify `*.mp3` file created at the fixed speech bitrate (128k)
 - [ ] Compare mix.wav and mix.mp3: should sound similar
-- [ ] Test "WAV master" format: Only WAVs, no MP3
-- [ ] Verify progress bar shows during encoding
+- [ ] Set "WAV + Opus", record, verify `*.opus` decodes (`ffplay`/`opusinfo`)
+- [ ] Test "WAV master" format: Only WAVs, no encoded copy
+- [ ] Verify the progress bar shows during encoding
 
 #### Live Stem Proxies
 
