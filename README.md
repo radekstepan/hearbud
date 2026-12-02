@@ -109,7 +109,7 @@ Code coverage is collected via `coverlet.collector`:
 dotnet test --collect:"XPlat Code Coverage"
 ```
 
-For manual/integration testing checklists (audio hardware, gain controls, MP3 encoding, edge cases), see [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#testing-guidelines).
+For manual/integration testing checklists (audio hardware, gain controls, MP3/Opus encoding, edge cases), see [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#testing-guidelines).
 
 ---
 

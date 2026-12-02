@@ -165,7 +165,7 @@
                                 Background="#33EA7D24"
                                 BorderBrush="{StaticResource AccentBrush}"
                                 BorderThickness="1" CornerRadius="4">
-                            <TextBlock x:Name="MicGainWarningText" TextWrapping="Wrap" FontSize="11"
+                            <TextBlock TextWrapping="Wrap" FontSize="11"
                                        Foreground="#FFFFD28A"
                                        Text="Above 2× mostly amplifies the noise floor — move the mic closer instead."
                                        AutomationProperties.Name="Mic gain warning"/>
