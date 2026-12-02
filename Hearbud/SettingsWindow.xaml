@@ -44,7 +44,8 @@
                             <ComboBoxItem Content="320 kbps" Tag="320"/>
                         </ComboBox>
                         <CheckBox x:Name="WriteStemsCheck" Content="Save separate mic/system stems"
-                                  IsChecked="True" Margin="0,12,0,0"/>
+                                  IsChecked="True" Margin="0,12,0,0"
+                                  Checked="OnWriteStemsChanged" Unchecked="OnWriteStemsChanged"/>
                         <TextBlock Text="Live stem proxies (upload-ready, WAV masters kept)" Margin="0,12,0,0" FontWeight="SemiBold"/>
                         <ComboBox x:Name="StemProxyCombo" Margin="0,4,0,0"
                                   SelectedValuePath="Tag"
@@ -53,7 +54,7 @@
                             <ComboBoxItem Content="MP3 — system 128k, mic mono 96k" Tag="mp3"/>
                             <ComboBoxItem Content="Opus — system 96k, mic mono 48k" Tag="opus"/>
                         </ComboBox>
-                        <TextBlock Text="Written while recording, so uploads can start before Stop. Adds a few % CPU."
+                        <TextBlock x:Name="StemProxyHint" Text="Written while recording, so uploads can start before Stop. Adds a few % CPU."
                                    Opacity="0.6" Margin="0,4,0,0"/>
                     </StackPanel>
                 </GroupBox>

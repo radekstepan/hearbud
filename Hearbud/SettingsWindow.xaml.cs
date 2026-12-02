@@ -59,6 +59,7 @@ namespace Hearbud
             StemProxyCombo.SelectedValue = StemProxyPolicy.Tag(StemProxyPolicy.Parse(_settings.StemProxies));
             if (StemProxyCombo.SelectedItem as ComboBoxItem == null)
                 StemProxyCombo.SelectedValue = "off";
+            UpdateStemProxyEnabled();
             LimitMinutesText.Text = _settings.AutoStopMinutes > 0 ? _settings.AutoStopMinutes.ToString(CultureInfo.InvariantCulture) : "";
             LimitSizeMbText.Text = _settings.AutoStopSizeMb > 0 ? _settings.AutoStopSizeMb.ToString(CultureInfo.InvariantCulture) : "";
             SplitInsteadOfStopCheck.IsChecked = _settings.SplitInsteadOfStop;
@@ -95,6 +96,33 @@ namespace Hearbud
         private void OnOutputFormatChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateBitrateEnabled();
+        }
+
+        /// <summary>
+        /// Proxies are fed from the same blocks as the WAV stems, so turning
+        /// stems off makes them impossible. Mirror that in the UI instead of
+        /// letting the engine silently produce nothing.
+        /// </summary>
+        private void OnWriteStemsChanged(object sender, RoutedEventArgs e)
+        {
+            UpdateStemProxyEnabled();
+        }
+
+        private void UpdateStemProxyEnabled()
+        {
+            try
+            {
+                if (StemProxyCombo == null) return;
+                bool stemsOn = WriteStemsCheck.IsChecked ?? true;
+                StemProxyCombo.IsEnabled = stemsOn;
+                if (StemProxyHint != null)
+                {
+                    StemProxyHint.Text = stemsOn
+                        ? "Written while recording, so uploads can start before Stop. Adds a few % CPU."
+                        : "Requires \u201CSave separate mic/system stems\u201D above.";
+                }
+            }
+            catch { }
         }
 
         private int GetSelectedBitrateKbps()

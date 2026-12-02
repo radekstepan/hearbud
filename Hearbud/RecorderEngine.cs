@@ -1131,6 +1131,13 @@ namespace Hearbud
                     Warn($"Live stem proxies requested ({StemProxyPolicy.Tag(opts.StemProxies)}) but none could be created; WAV stems continue.");
                 }
             }
+            else if (!_writeStems && opts.StemProxies != StemProxyFormat.Off)
+            {
+                // Proxies are folded from the same stem blocks; without stems there
+                // is nothing to feed them. The Settings dialog disables the control
+                // in this state, so this only fires for a stale/hand-edited config.
+                Info($"Live stem proxies ({StemProxyPolicy.Tag(opts.StemProxies)}) skipped: stems are disabled.");
+            }
 
             // Initialize Async Write Queue and Task
             // Capacity is set to handle ~10 seconds of buffering if disk stalls completely.
